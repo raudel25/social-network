@@ -2,11 +2,11 @@ package config
 
 import (
 	"log"
-	"os"
 	"social-network-api/internal/controllers"
 	"social-network-api/internal/db"
 	"social-network-api/internal/models"
 	"social-network-api/internal/services"
+	"social-network-api/internal/storage"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -41,11 +41,7 @@ func SetupApi(config models.Config) *gin.Engine {
 	authRoutes(r, authService, jwtService)
 	postRoutes(r, postService, jwtService)
 	profileRoutes(r, profileService, jwtService)
-	photoRoutes(r, photoService, jwtService)
-
-	if err := os.MkdirAll("uploads", os.ModePerm); err != nil {
-		panic("Error creating uploads directory: " + err.Error())
-	}
+	photoRoutes(r, photoService, newStorage(config), jwtService)
 
 	return r
 }
@@ -86,8 +82,27 @@ func profileRoutes(r *gin.Engine, profileService *services.ProfileService, jwtSe
 	post.POST("/followUnFollow/:id", controller.FollowUnFollow)
 }
 
-func photoRoutes(r *gin.Engine, photoService *services.PhotoService, jwtService *services.JWTService) {
-	controller := controllers.NewPhotoController(photoService)
+// newStorage saves photos in Cloudinary when CLOUDINARY_URL is set, and in
+// the uploads directory otherwise (development).
+func newStorage(config models.Config) storage.Storage {
+	if config.CloudinaryURL != "" {
+		cloudinary, err := storage.NewCloudinary(config.CloudinaryURL)
+		if err != nil {
+			log.Fatal(err)
+		}
+		return cloudinary
+	}
+
+	log.Println("CLOUDINARY_URL is not set: saving photos in ./uploads")
+	local, err := storage.NewLocal("uploads")
+	if err != nil {
+		log.Fatalf("Error creating uploads directory: %s", err)
+	}
+	return local
+}
+
+func photoRoutes(r *gin.Engine, photoService *services.PhotoService, photoStorage storage.Storage, jwtService *services.JWTService) {
+	controller := controllers.NewPhotoController(photoService, photoStorage)
 	photo := r.Group("/photo")
 
 	photo.GET("/:id", controller.GetPhoto)

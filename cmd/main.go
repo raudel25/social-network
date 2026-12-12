@@ -61,5 +61,5 @@ func getConfig() models.Config {
 		}
 	}
 
-	return models.Config{ConnectionString: connectionStringConfig, Database: models.Database{Host: hostConfig, Port: int(portConfig), User: userConfig, DBName: dbNameConfig, Password: passwordConfig}, SecretKey: secretKeyConfig, CorsOrigins: corsOriginsConfig}
+	return models.Config{ConnectionString: connectionStringConfig, Database: models.Database{Host: hostConfig, Port: int(portConfig), User: userConfig, DBName: dbNameConfig, Password: passwordConfig}, SecretKey: secretKeyConfig, CorsOrigins: corsOriginsConfig, CloudinaryURL: os.Getenv("CLOUDINARY_URL")}
 }

@@ -2,11 +2,12 @@ package controllers
 
 import (
 	"errors"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
-	"path/filepath"
 	"social-network-api/internal/services"
+	"social-network-api/internal/storage"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -41,10 +42,11 @@ func isAllowedImage(header *multipart.FileHeader) bool {
 
 type PhotoController struct {
 	photoService *services.PhotoService
+	storage      storage.Storage
 }
 
-func NewPhotoController(photoService *services.PhotoService) *PhotoController {
-	return &PhotoController{photoService: photoService}
+func NewPhotoController(photoService *services.PhotoService, photoStorage storage.Storage) *PhotoController {
+	return &PhotoController{photoService: photoService, storage: photoStorage}
 }
 
 func (s *PhotoController) GetPhoto(c *gin.Context) {
@@ -57,6 +59,14 @@ func (s *PhotoController) GetPhoto(c *gin.Context) {
 	response := s.photoService.GetPhoto(*id.Data)
 	if !response.Ok() {
 		response.Response(c)
+		return
+	}
+
+	// Photos in Cloudinary are served by its CDN; they never change, so the
+	// browser can keep the redirect
+	if response.Data.URL != "" {
+		c.Header("Cache-Control", "public, max-age=86400")
+		c.Redirect(http.StatusFound, response.Data.URL)
 		return
 	}
 
@@ -102,13 +112,19 @@ func (s *PhotoController) UploadPhoto(c *gin.Context) {
 		return
 	}
 
-	newFileName := uuid.New().String()
-	savePath := filepath.Join("uploads", newFileName)
+	photo, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"ok": false, "message": err.Error()})
+		return
+	}
+	defer photo.Close() //nolint:errcheck // only read
 
-	if err := c.SaveUploadedFile(file, savePath); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"ok": false, "message": err.Error()})
+	stored, err := s.storage.Save(c.Request.Context(), photo, uuid.New().String())
+	if err != nil {
+		log.Printf("saving photo: %s", err)
+		c.JSON(http.StatusBadGateway, gin.H{"ok": false, "message": "Could not save the photo"})
 		return
 	}
 
-	s.photoService.UploadPhoto(savePath).Response(c)
+	s.photoService.UploadPhoto(stored).Response(c)
 }

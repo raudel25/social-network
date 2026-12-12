@@ -2,10 +2,21 @@ package controllers
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"social-network-api/internal/db"
+	"social-network-api/internal/models"
+	"social-network-api/internal/services"
+	"social-network-api/internal/storage"
+	"social-network-api/internal/testdb"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,7 +39,7 @@ func uploadRequest(t *testing.T, content []byte) *httptest.ResponseRecorder {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.POST("/upload", NewPhotoController(nil).UploadPhoto)
+	r.POST("/upload", NewPhotoController(nil, nil).UploadPhoto)
 
 	req := httptest.NewRequest(http.MethodPost, "/upload", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
@@ -53,5 +64,67 @@ func TestUploadPhotoRejectsLargeFiles(t *testing.T) {
 
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// fakeStorage keeps the last photo it was given and answers with a URL.
+type fakeStorage struct {
+	saved []byte
+}
+
+func (f *fakeStorage) Save(ctx context.Context, photo io.Reader, name string) (storage.Stored, error) {
+	saved, err := io.ReadAll(photo)
+	f.saved = saved
+	return storage.Stored{URL: "https://cdn.example.com/" + name}, err
+}
+
+func TestUploadedPhotoRedirectsToItsURL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs PostgreSQL in Docker; run without -short")
+	}
+	dsn, stop, err := testdb.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+
+	fake := &fakeStorage{}
+	controller := NewPhotoController(services.NewPhotoService(db.ConnectDatabase(models.Config{ConnectionString: dsn})), fake)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.POST("/upload", controller.UploadPhoto)
+	r.GET("/photo/:id", controller.GetPhoto)
+
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...)
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, _ := writer.CreateFormFile("file", "photo.png")
+	if _, err := part.Write(png); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/upload", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	var uploaded struct {
+		Data uint `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &uploaded); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("upload answered %d: %s", w.Code, w.Body.String())
+	}
+	if !bytes.Equal(fake.saved, png) {
+		t.Fatalf("the storage got %d bytes instead of the photo", len(fake.saved))
+	}
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/photo/%d", uploaded.Data), nil))
+	location := w.Header().Get("Location")
+	if w.Code != http.StatusFound || !strings.HasPrefix(location, "https://cdn.example.com/") {
+		t.Fatalf("expected a redirect to the storage, got %d to %q", w.Code, location)
 	}
 }

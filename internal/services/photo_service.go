@@ -4,6 +4,7 @@ import (
 	"errors"
 	"social-network-api/internal/models"
 	"social-network-api/internal/pkg"
+	"social-network-api/internal/storage"
 
 	"gorm.io/gorm"
 )
@@ -29,8 +30,8 @@ func (s *PhotoService) GetPhoto(id uint) *pkg.ApiResponse[models.Photo] {
 	return pkg.NewOk(&photo)
 }
 
-func (s *PhotoService) UploadPhoto(filename string) *pkg.ApiResponse[uint] {
-	photo := models.Photo{Filename: filename}
+func (s *PhotoService) UploadPhoto(stored storage.Stored) *pkg.ApiResponse[uint] {
+	photo := models.Photo{Filename: stored.Filename, URL: stored.URL}
 	if err := s.db.Create(&photo).Error; err != nil {
 		return errorResponse[uint](err)
 	}
