@@ -66,3 +66,11 @@ func (pagination *Pagination[T]) setTotal(totalRows int64) {
 	pagination.TotalRows = totalRows
 	pagination.TotalPages = int(math.Ceil(float64(totalRows) / float64(pagination.GetLimit())))
 }
+
+// CursorPage is a page of a list that changes while it is read (the feed):
+// the next page starts after NextCursor, so new rows never shift it. NextCursor
+// is nil on the last page.
+type CursorPage[T any] struct {
+	Rows       []T   `json:"rows"`
+	NextCursor *uint `json:"nextCursor"`
+}

@@ -6,7 +6,7 @@ import (
 
 type Reaction struct {
 	gorm.Model
-	ProfileID uint
+	ProfileID uint    `gorm:"index:idx_reactions_post_profile,priority:2"`
 	Profile   Profile `gorm:"foreignKey:ProfileID"`
-	PostID    uint
+	PostID    uint    `gorm:"index:idx_reactions_post_profile,priority:1"`
 }

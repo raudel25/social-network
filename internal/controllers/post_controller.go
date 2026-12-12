@@ -2,7 +2,9 @@ package controllers
 
 import (
 	"social-network-api/internal/models"
+	"social-network-api/internal/pkg"
 	"social-network-api/internal/services"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -12,13 +14,24 @@ type PostController struct {
 }
 
 func (s *PostController) GetPost(c *gin.Context) {
-	checkPagination := CheckPagination[models.PostResponse](c)
-	if !checkPagination.Ok() {
-		checkPagination.Response(c)
+	limit, err := strconv.ParseUint(c.DefaultQuery("limit", "10"), 10, 64)
+	if err != nil || limit == 0 || limit > maxPageLimit {
+		pkg.NewSingleBadRequest("Incorrect limit").Response(c)
 		return
 	}
 
-	s.postService.GetByRecommendationPost(checkPagination.Data, GetJWT(c)).Response(c)
+	var cursor *uint
+	if value, ok := c.GetQuery("cursor"); ok {
+		parsed, err := strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			pkg.NewSingleBadRequest("Incorrect cursor").Response(c)
+			return
+		}
+		id := uint(parsed)
+		cursor = &id
+	}
+
+	s.postService.GetFeed(cursor, int(limit), GetJWT(c)).Response(c)
 }
 
 func (s *PostController) GetPostByID(c *gin.Context) {

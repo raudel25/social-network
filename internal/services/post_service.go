@@ -2,7 +2,6 @@ package services
 
 import (
 	"errors"
-	"fmt"
 	"social-network-api/internal/models"
 	"social-network-api/internal/pkg"
 
@@ -48,73 +47,76 @@ func postToResponsePost(id uint, post *models.Post) *models.PostResponse {
 	}
 }
 
-func (s *PostService) getByRecommendationPost(pagination *pkg.Pagination[models.PostResponse], jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
-	var recommendationPosts []models.Post
+// withPostPreloads loads what postToResponsePost needs, in one query per
+// association for the whole list. Of the reactions and follows it only loads
+// the viewer's, which is all the response uses (did I react, do I follow).
+func withPostPreloads(db *gorm.DB, viewerID uint) *gorm.DB {
+	db = db.Preload("Profile").Preload("Profile.User").
+		Preload("RePost").Preload("RePost.Profile").Preload("RePost.Profile.User")
 
-	query := fmt.Sprintf(`
-	SELECT *
-	FROM posts
-	WHERE 
-	EXISTS (SELECT 1 FROM follows WHERE follower_profile_id=%d AND followed_profile_id = profile_id)
-	AND 
-	NOT EXISTS (SELECT * FROM seen_posts WHERE seen_posts.profile_id=%d AND seen_posts.post_id=posts.id AND created_at < now() - interval '24 hours')`,
-		jwt.ID, jwt.ID)
-
-	if err := pagination.CountRaw(s.db, query); err != nil {
-		return errorResponse[pkg.Pagination[models.PostResponse]](err)
-	}
-	if err := s.db.Raw(pagination.PaginateRaw(query)).Scan(&recommendationPosts).Error; err != nil {
-		return errorResponse[pkg.Pagination[models.PostResponse]](err)
+	for _, prefix := range []string{"", "RePost."} {
+		db = db.Preload(prefix+"Reactions", "profile_id = ?", viewerID).
+			Preload(prefix+"Profile.FollowedBy", "follower_profile_id = ?", viewerID)
 	}
 
-	var posts []models.PostResponse
-
-	for _, v := range recommendationPosts {
-		if err := s.db.Preload("Reactions").Preload("Profile").
-			Preload("Profile.User").Preload("Profile.FollowedBy").Find(&v, v.ID).Error; err != nil {
-			return errorResponse[pkg.Pagination[models.PostResponse]](err)
-		}
-		posts = append(posts, *postToResponsePost(jwt.ID, &v))
-	}
-
-	pagination.Rows = posts
-
-	return pkg.NewOk(pagination)
+	return db
 }
 
-func (s *PostService) GetByRecommendationPost(pagination *pkg.Pagination[models.PostResponse], jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
-	currentPage := s.getByRecommendationPost(pagination, jwt)
-
-	if !currentPage.Ok() || currentPage.Data.Page == 1 {
-		return currentPage
+// GetFeed returns the posts of the viewer and of the profiles they follow
+// that they have not seen yet, newest first, and marks them as seen. Pages
+// are read with a cursor (the id of the last post of the previous page) so
+// posts published while the viewer scrolls never shift or repeat a page:
+// they show up when the feed is loaded again.
+func (s *PostService) GetFeed(cursor *uint, limit int, jwt *models.JWTDto) *pkg.ApiResponse[pkg.CursorPage[models.PostResponse]] {
+	query := s.db.
+		Where(`posts.profile_id = ? OR EXISTS (
+			SELECT 1 FROM follows
+			WHERE follows.follower_profile_id = ? AND follows.followed_profile_id = posts.profile_id
+			AND follows.deleted_at IS NULL)`, jwt.ID, jwt.ID).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM seen_posts
+			WHERE seen_posts.profile_id = ? AND seen_posts.post_id = posts.id
+			AND seen_posts.deleted_at IS NULL)`, jwt.ID)
+	if cursor != nil {
+		query = query.Where("posts.id < ?", *cursor)
 	}
 
-	previewPage := s.getByRecommendationPost(&pkg.Pagination[models.PostResponse]{Page: currentPage.Data.Page - 1, Limit: currentPage.Data.Limit}, jwt)
+	// One more than the limit tells whether there is a next page
+	var posts []models.Post
+	if err := withPostPreloads(query, jwt.ID).Order("posts.id DESC").Limit(limit + 1).Find(&posts).Error; err != nil {
+		return errorResponse[pkg.CursorPage[models.PostResponse]](err)
+	}
 
-	if previewPage.Ok() {
-		for _, v := range previewPage.Data.Rows {
-			err := s.db.Where("profile_id =? AND post_id =?", jwt.ID, v.ID).First(&models.SeenPost{}).Error
-			if err == nil {
-				continue
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return errorResponse[pkg.Pagination[models.PostResponse]](err)
-			}
+	page := pkg.CursorPage[models.PostResponse]{Rows: []models.PostResponse{}}
+	if len(posts) > limit {
+		posts = posts[:limit]
+		page.NextCursor = &posts[limit-1].ID
+	}
 
-			if err := s.db.Create(&models.SeenPost{ProfileID: jwt.ID, PostID: v.ID}).Error; err != nil {
-				return errorResponse[pkg.Pagination[models.PostResponse]](err)
-			}
+	if len(posts) > 0 {
+		seen := make([]models.SeenPost, len(posts))
+		for i, post := range posts {
+			seen[i] = models.SeenPost{ProfileID: jwt.ID, PostID: post.ID}
+		}
+		if err := s.db.Create(&seen).Error; err != nil {
+			return errorResponse[pkg.CursorPage[models.PostResponse]](err)
 		}
 	}
 
-	return currentPage
+	for _, post := range posts {
+		page.Rows = append(page.Rows, *postToResponsePost(jwt.ID, &post))
+	}
+
+	return pkg.NewOk(&page)
 }
 
 func (s *PostService) GetPostByID(id uint, jwt *models.JWTDto) *pkg.ApiResponse[models.PostResponse] {
 	var post models.Post
 
-	err := s.db.Preload("Reactions").Preload("Messages").Preload("Messages.Profile").Preload("Messages.Profile.User").Preload("Profile").
-		Preload("Profile.User").Preload("Profile.FollowedBy").First(&post, id).Error
+	err := withPostPreloads(s.db, jwt.ID).
+		Preload("Messages", func(db *gorm.DB) *gorm.DB { return db.Order("messages.id") }).
+		Preload("Messages.Profile").Preload("Messages.Profile.User").
+		First(&post, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return pkg.NewNotFound[models.PostResponse]("Not found post")
 	}
@@ -148,11 +150,8 @@ func (s *PostService) getPostsWhere(pagination *pkg.Pagination[models.PostRespon
 	}
 
 	var posts []models.Post
-	err := s.db.Where(condition, id).Scopes(pagination.Paginate).
-		Preload("Reactions").
-		Preload("Profile").Preload("Profile.User").Preload("Profile.FollowedBy").
-		Preload("RePost").Preload("RePost.Reactions").
-		Preload("RePost.Profile").Preload("RePost.Profile.User").Preload("RePost.Profile.FollowedBy").Find(&posts).Error
+	err := withPostPreloads(s.db.Where(condition, id), jwt.ID).
+		Order("posts.id DESC").Scopes(pagination.Paginate).Find(&posts).Error
 	if err != nil {
 		return errorResponse[pkg.Pagination[models.PostResponse]](err)
 	}
