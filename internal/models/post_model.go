@@ -17,5 +17,5 @@ type Post struct {
 	CantMessages  int
 	CantReactions int
 	CantRePosts   int
-	Seen []SeenPost `gorm:"foreignKey:PostID"`
+	Seen          []SeenPost `gorm:"foreignKey:PostID"`
 }
