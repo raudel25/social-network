@@ -11,6 +11,7 @@ cp .env.example .env             # local configuration (never commit .env)
 docker compose up db             # PostgreSQL for local development
 make dev                         # go run cmd/main.go -port 5000
 go build ./... && go vet ./...   # must pass before every commit
+go test -race ./...              # tests (no database needed yet)
 gofmt -l internal cmd            # must print nothing
 ```
 

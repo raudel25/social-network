@@ -13,6 +13,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The configuration comes only from environment variables: `.env` is
   optional, `PORT` overrides the `-port` flag, and the app refuses to start
   without `SECRET_KEY` or a database. The `-env` flag was removed.
+- CORS only allows the origins in `CORS_ORIGINS` (comma separated); every
+  origin when it is not set.
 
 ### Fixed
 
@@ -21,6 +23,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A token with a valid signature but malformed claims returned a panic
   instead of `401`.
 - The JWT claims were printed in the logs on every request.
+- Login answered `404` for unknown users and `401` for wrong passwords, and
+  faster for unknown users, so it told which users exist. Both are now `401`
+  and take the same time.
+- Photo uploads accept only JPEG, PNG, GIF and WebP images (checked by their
+  content) of up to 5 MB: `415` and `413` otherwise.
 
 ### Removed
 
