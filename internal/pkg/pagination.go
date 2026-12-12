@@ -8,8 +8,8 @@ import (
 )
 
 type Pagination[T any] struct {
-	Limit      int   `json:"limit,omitempty;query:limit"`
-	Page       int   `json:"page,omitempty;query:page"`
+	Limit      int   `json:"limit"`
+	Page       int   `json:"page"`
 	TotalRows  int64 `json:"totalRows"`
 	TotalPages int   `json:"totalPages"`
 	Rows       []T   `json:"rows"`
@@ -42,20 +42,35 @@ func (pagination *Pagination[T]) PaginateRaw(query string) string {
 	return fmt.Sprintf("%s LIMIT %d OFFSET %d", query, pagination.GetLimit(), pagination.GetOffset())
 }
 
-func (pagination *Pagination[T]) Count(db *gorm.DB) {
+func (pagination *Pagination[T]) Count(db *gorm.DB) error {
 	var totalRows int64
-	db.Count(&totalRows)
+	if err := db.Count(&totalRows).Error; err != nil {
+		return err
+	}
 
-	pagination.TotalRows = totalRows
-	totalPages := int(math.Ceil(float64(totalRows) / float64(pagination.Limit)))
-	pagination.TotalPages = totalPages
+	pagination.setTotal(totalRows)
+	return nil
 }
 
-func (pagination *Pagination[T]) CountRaw(db *gorm.DB, query string) {
+func (pagination *Pagination[T]) CountRaw(db *gorm.DB, query string) error {
 	var totalRows int64
-	db.Raw(fmt.Sprintf(`SELECT COUNT(*) FROM (%s)`, query)).Scan(&totalRows)
+	if err := db.Raw(fmt.Sprintf(`SELECT COUNT(*) FROM (%s)`, query)).Scan(&totalRows).Error; err != nil {
+		return err
+	}
 
+	pagination.setTotal(totalRows)
+	return nil
+}
+
+func (pagination *Pagination[T]) setTotal(totalRows int64) {
 	pagination.TotalRows = totalRows
-	totalPages := int(math.Ceil(float64(totalRows) / float64(pagination.Limit)))
-	pagination.TotalPages = totalPages
+	pagination.TotalPages = int(math.Ceil(float64(totalRows) / float64(pagination.GetLimit())))
+}
+
+// CursorPage is a page of a list that changes while it is read (the feed):
+// the next page starts after NextCursor, so new rows never shift it. NextCursor
+// is nil on the last page.
+type CursorPage[T any] struct {
+	Rows       []T   `json:"rows"`
+	NextCursor *uint `json:"nextCursor"`
 }

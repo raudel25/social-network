@@ -1,15 +1,13 @@
 package controllers
 
 import (
-	"net/http"
-	"social-network-api/internal/models"
 	"social-network-api/internal/pkg"
-	"social-network-api/internal/services"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 )
+
+const maxPageLimit = 100
 
 func CheckRequest[T any](c *gin.Context, request *T) *pkg.ApiResponse[T] {
 	if err := c.ShouldBindJSON(&request); err != nil {
@@ -17,21 +15,6 @@ func CheckRequest[T any](c *gin.Context, request *T) *pkg.ApiResponse[T] {
 	}
 
 	return pkg.NewOk[T](nil)
-}
-
-func CheckAuthorized(c *gin.Context, jwt_service *services.JWTService) *pkg.ApiResponse[models.JWTDto] {
-	token, err := jwt_service.CheckJWT(c.GetHeader("Authorization"))
-
-	if err != nil {
-		return pkg.NewApiResponse[models.JWTDto](http.StatusUnauthorized, "Invalid token", nil)
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return pkg.NewApiResponse[models.JWTDto](http.StatusUnauthorized, "Invalid token", nil)
-	}
-
-	return pkg.NewApiResponse(http.StatusOK, "", &models.JWTDto{ID: uint(claims["id"].(float64)), Username: claims["username"].(string)})
 }
 
 func CheckId(c *gin.Context) *pkg.ApiResponse[uint] {
@@ -53,7 +36,7 @@ func CheckPagination[T any](c *gin.Context) *pkg.ApiResponse[pkg.Pagination[T]] 
 	}
 
 	limit, err := strconv.ParseUint(c.Query("limit"), 10, 64)
-	if err != nil {
+	if err != nil || limit > maxPageLimit {
 		return pkg.NewBadRequest[pkg.Pagination[T]]("Incorrect limit")
 	}
 

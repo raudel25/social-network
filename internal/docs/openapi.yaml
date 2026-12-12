@@ -1,0 +1,677 @@
+openapi: 3.0.3
+info:
+  title: Social Network API
+  version: "1.0.0"
+  description: |
+    The REST API of a small social network: profiles, follows, posts with
+    rich text and photos, reposts, comments, reactions, a personal feed and
+    fuzzy profile search.
+
+    Every JSON response is `{ "ok": bool, "message": string, "data"?: T }`.
+    Log in or register to get a token, then press **Authorize** and paste it.
+
+    Every response carries an `X-Request-ID` header (the one sent, or a
+    generated one); quote it when reporting an error.
+  license:
+    name: MIT
+servers:
+  - url: /
+tags:
+  - name: auth
+  - name: post
+  - name: profile
+  - name: photo
+security:
+  - bearer: []
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Create a user and its profile
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "200":
+          description: The user was created; returns a token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in with username or email
+      description: |
+        An unknown user and a wrong password get the same answer, in the same
+        time, so the response does not reveal which users exist.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Returns a token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /auth/renew:
+    post:
+      tags: [auth]
+      summary: Renew the token
+      responses:
+        "200":
+          description: A new token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /post:
+    get:
+      tags: [post]
+      summary: The feed
+      description: |
+        The viewer's own posts and those of the profiles they follow, newest
+        first. It is read with a cursor: pass the `nextCursor` of a page to get
+        the next one; it is `null` on the last page. New posts never shift a
+        page being read; reading the feed again starts from the newest post.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: cursor
+          in: query
+          description: The `nextCursor` of the previous page
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: A page of the feed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { $ref: "#/components/schemas/PostCursorPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    post:
+      tags: [post]
+      summary: Publish a post, or repost one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PostRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: The photo or the reposted post does not exist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /post/{id}:
+    get:
+      tags: [post]
+      summary: A post with its comments
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The post; `messages` holds its comments, oldest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { $ref: "#/components/schemas/Post" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /post/user/{username}:
+    get:
+      tags: [post]
+      summary: The posts of a profile, newest first
+      parameters:
+        - $ref: "#/components/parameters/username"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/PostPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /post/rePost/{id}:
+    get:
+      tags: [post]
+      summary: The reposts of a post, newest first
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/PostPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /post/message/{id}:
+    post:
+      tags: [post]
+      summary: Comment on a post
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MessageRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /post/reaction/{id}:
+    post:
+      tags: [post]
+      summary: React to a post, or undo the reaction
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile:
+    get:
+      tags: [profile]
+      summary: Suggested profiles
+      description: Profiles followed by the profiles the viewer follows.
+      parameters:
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/ProfilePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      tags: [profile]
+      summary: Edit your profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProfileRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: A photo does not exist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile/search:
+    get:
+      tags: [profile]
+      summary: Fuzzy search by username or name
+      description: Ordered by edit distance (Levenshtein) to the search.
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/ProfilePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile/user/{username}:
+    get:
+      tags: [profile]
+      summary: A profile
+      parameters:
+        - $ref: "#/components/parameters/username"
+      responses:
+        "200":
+          description: The profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { $ref: "#/components/schemas/Profile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile/followed/{username}:
+    get:
+      tags: [profile]
+      summary: The followers of a profile
+      parameters:
+        - $ref: "#/components/parameters/username"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/ProfilePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile/follower/{username}:
+    get:
+      tags: [profile]
+      summary: The profiles a profile follows
+      parameters:
+        - $ref: "#/components/parameters/username"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/ProfilePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile/reactions/{id}:
+    get:
+      tags: [profile]
+      summary: The profiles that reacted to a post
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200": { $ref: "#/components/responses/ProfilePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /profile/followUnFollow/{id}:
+    post:
+      tags: [profile]
+      summary: Follow a profile, or unfollow it
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /photo/upload:
+    post:
+      tags: [photo]
+      summary: Upload a photo
+      description: |
+        A JPEG, PNG, GIF or WebP image of at most 5 MB; the type is detected
+        from the content, not the name. Returns the id of the photo, to use as
+        `photoId`, `profilePhotoId` or `bannerPhotoId`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: The id of the photo
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { type: integer, example: 42 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413":
+          description: The photo is larger than 5 MB
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "415":
+          description: The file is not a JPEG, PNG, GIF or WebP image
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502":
+          description: The photo storage (Cloudinary) failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
+  /photo/{id}:
+    get:
+      tags: [photo]
+      summary: A photo
+      description: Public, so it can be used in `<img src>`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The image, when it is stored on the server's disk
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        "302":
+          description: Redirects to the image in Cloudinary's CDN
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 0 }
+    username:
+      name: username
+      in: path
+      required: true
+      schema: { type: string }
+    page:
+      name: page
+      in: query
+      required: true
+      description: Starts at 1
+      schema: { type: integer, minimum: 0, example: 1 }
+    limit:
+      name: limit
+      in: query
+      required: true
+      description: Rows per page; 0 means 10
+      schema: { type: integer, minimum: 0, maximum: 100, example: 10 }
+
+  responses:
+    Ok:
+      description: Done
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    BadRequest:
+      description: The request is malformed, e.g. a missing field or an id that is not a number
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    Unauthorized:
+      description: The token is missing or invalid, or the credentials are wrong
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    Conflict:
+      description: The username or the email is taken
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    InternalError:
+      description: Something failed on the server; the cause is in its logs, under the request id
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    PostPage:
+      description: A page of posts
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/Page"
+                      - type: object
+                        properties:
+                          rows:
+                            type: array
+                            nullable: true
+                            items: { $ref: "#/components/schemas/Post" }
+    ProfilePage:
+      description: A page of profiles
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/Page"
+                      - type: object
+                        properties:
+                          rows:
+                            type: array
+                            nullable: true
+                            items: { $ref: "#/components/schemas/Profile" }
+
+  schemas:
+    Envelope:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        message: { type: string, example: Ok }
+
+    Page:
+      type: object
+      description: A page of a list; `rows` is null when the page is empty
+      required: [limit, page, totalRows, totalPages, rows]
+      properties:
+        limit: { type: integer }
+        page: { type: integer }
+        totalRows: { type: integer }
+        totalPages: { type: integer }
+
+    PostCursorPage:
+      type: object
+      required: [rows, nextCursor]
+      properties:
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/Post" }
+        nextCursor:
+          type: integer
+          nullable: true
+          description: The cursor of the next page; null on the last page
+
+    RichText:
+      type: object
+      required: [text, html]
+      properties:
+        text: { type: string, example: Hello world }
+        html: { type: string, example: "<p>Hello <b>world</b></p>" }
+
+    RegisterRequest:
+      type: object
+      required: [name, username, email, password]
+      properties:
+        name: { type: string, example: Ada Lovelace }
+        username: { type: string, example: ada }
+        email: { type: string, format: email, example: ada@example.com }
+        password: { type: string, format: password, minLength: 8 }
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: The username or the email
+          example: ada
+        password: { type: string, format: password }
+
+    Login:
+      type: object
+      required: [username, profile, token]
+      properties:
+        username: { type: string }
+        profile: { $ref: "#/components/schemas/Profile" }
+        token: { type: string, description: A JWT for the Authorization header }
+
+    LoginEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: "#/components/schemas/Login" }
+
+    Profile:
+      type: object
+      required: [id, name, username, profilePhotoId, bannerPhotoId, richText, follow]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        username: { type: string }
+        profilePhotoId: { type: integer, nullable: true }
+        bannerPhotoId: { type: integer, nullable: true }
+        richText:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/RichText" }]
+        follow:
+          type: boolean
+          description: Whether the viewer follows this profile
+
+    ProfileRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        profilePhotoId:
+          type: integer
+          nullable: true
+          description: The id of an uploaded photo
+        bannerPhotoId:
+          type: integer
+          nullable: true
+          description: The id of an uploaded photo
+        richText:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/RichText" }]
+
+    Post:
+      type: object
+      required: [id, profile, photoId, richText, rePost, reaction, cantReactions, cantMessages, cantRePosts, messages, date]
+      properties:
+        id: { type: integer }
+        profile: { $ref: "#/components/schemas/Profile" }
+        photoId: { type: integer, nullable: true }
+        richText:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/RichText" }]
+        rePost:
+          description: The reposted post, if this is a repost
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/Post" }]
+        reaction:
+          type: boolean
+          description: Whether the viewer reacted to this post
+        cantReactions: { type: integer }
+        cantMessages: { type: integer }
+        cantRePosts: { type: integer }
+        messages:
+          type: array
+          nullable: true
+          description: The comments; only loaded by `GET /post/{id}`
+          items: { $ref: "#/components/schemas/Message" }
+        date: { type: string, format: date-time }
+
+    PostRequest:
+      type: object
+      required: [richText]
+      properties:
+        richText: { $ref: "#/components/schemas/RichText" }
+        photoId:
+          type: integer
+          nullable: true
+          description: The id of an uploaded photo
+        rePostId:
+          type: integer
+          nullable: true
+          description: The id of the post to repost
+
+    Message:
+      type: object
+      required: [id, profile, richText, date]
+      properties:
+        id: { type: integer }
+        profile: { $ref: "#/components/schemas/Profile" }
+        richText: { $ref: "#/components/schemas/RichText" }
+        date: { type: string, format: date-time }
+
+    MessageRequest:
+      type: object
+      required: [richText]
+      properties:
+        richText: { $ref: "#/components/schemas/RichText" }

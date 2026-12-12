@@ -1,11 +1,12 @@
 package services
 
 import (
-	"fmt"
+	"errors"
 	"social-network-api/internal/models"
 	"social-network-api/internal/pkg"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type PostService struct {
@@ -46,62 +47,67 @@ func postToResponsePost(id uint, post *models.Post) *models.PostResponse {
 	}
 }
 
-func (s *PostService) getByRecommendationPost(pagination *pkg.Pagination[models.PostResponse], jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
-	var recommendationPosts []models.Post
+// withPostPreloads loads what postToResponsePost needs, in one query per
+// association for the whole list. Of the reactions and follows it only loads
+// the viewer's, which is all the response uses (did I react, do I follow).
+func withPostPreloads(db *gorm.DB, viewerID uint) *gorm.DB {
+	db = db.Preload("Profile").Preload("Profile.User").
+		Preload("RePost").Preload("RePost.Profile").Preload("RePost.Profile.User")
 
-	query := fmt.Sprintf(`
-	SELECT *
-	FROM posts
-	WHERE 
-	EXISTS (SELECT 1 FROM follows WHERE follower_profile_id=%d AND followed_profile_id = profile_id)
-	AND 
-	NOT EXISTS (SELECT * FROM seen_posts WHERE seen_posts.profile_id=%d AND seen_posts.post_id=posts.id AND created_at < now() - interval '24 hours')`,
-		jwt.ID, jwt.ID)
-
-	pagination.CountRaw(s.db, query)
-	s.db.Raw(pagination.PaginateRaw(query)).Scan(&recommendationPosts)
-
-	var posts []models.PostResponse
-
-	for _, v := range recommendationPosts {
-		s.db.Preload("Reactions").Preload("Profile").
-			Preload("Profile.User").Preload("Profile.FollowedBy").Find(&v, v.ID)
-		posts = append(posts, *postToResponsePost(jwt.ID, &v))
+	for _, prefix := range []string{"", "RePost."} {
+		db = db.Preload(prefix+"Reactions", "profile_id = ?", viewerID).
+			Preload(prefix+"Profile.FollowedBy", "follower_profile_id = ?", viewerID)
 	}
 
-	pagination.Rows = posts
-
-	return pkg.NewOk(pagination)
+	return db
 }
 
-func (s *PostService) GetByRecommendationPost(pagination *pkg.Pagination[models.PostResponse], jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
-	currentPage := s.getByRecommendationPost(pagination, jwt)
-
-	if !currentPage.Ok() || currentPage.Data.Page == 1 {
-		return currentPage
+// GetFeed returns the posts of the viewer and of the profiles they follow,
+// newest first. Pages are read with a cursor (the id of the last post of the
+// previous page) so posts published while the viewer scrolls never shift or
+// repeat a page: they show up when the feed is loaded again. Loading it again
+// starts from the newest post, so a reload shows the same feed.
+func (s *PostService) GetFeed(cursor *uint, limit int, jwt *models.JWTDto) *pkg.ApiResponse[pkg.CursorPage[models.PostResponse]] {
+	query := s.db.
+		Where(`posts.profile_id = ? OR EXISTS (
+			SELECT 1 FROM follows
+			WHERE follows.follower_profile_id = ? AND follows.followed_profile_id = posts.profile_id
+			AND follows.deleted_at IS NULL)`, jwt.ID, jwt.ID)
+	if cursor != nil {
+		query = query.Where("posts.id < ?", *cursor)
 	}
 
-	previewPage := s.getByRecommendationPost(&pkg.Pagination[models.PostResponse]{Page: currentPage.Data.Page - 1, Limit: currentPage.Data.Limit}, jwt)
-
-	if previewPage.Ok() {
-		for _, v := range previewPage.Data.Rows {
-			if s.db.Where("profile_id =? AND post_id =?", jwt.ID, v.ID).First(&models.SeenPost{}).Error == nil {
-				continue
-			}
-
-			s.db.Create(&models.SeenPost{ProfileID: jwt.ID, PostID: v.ID})
-		}
+	// One more than the limit tells whether there is a next page
+	var posts []models.Post
+	if err := withPostPreloads(query, jwt.ID).Order("posts.id DESC").Limit(limit + 1).Find(&posts).Error; err != nil {
+		return errorResponse[pkg.CursorPage[models.PostResponse]](err)
 	}
 
-	return currentPage
+	page := pkg.CursorPage[models.PostResponse]{Rows: []models.PostResponse{}}
+	if len(posts) > limit {
+		posts = posts[:limit]
+		page.NextCursor = &posts[limit-1].ID
+	}
+
+	for _, post := range posts {
+		page.Rows = append(page.Rows, *postToResponsePost(jwt.ID, &post))
+	}
+
+	return pkg.NewOk(&page)
 }
 
 func (s *PostService) GetPostByID(id uint, jwt *models.JWTDto) *pkg.ApiResponse[models.PostResponse] {
 	var post models.Post
 
-	if s.db.Preload("Reactions").Preload("Messages").Preload("Messages.Profile").Preload("Messages.Profile.User").Preload("Profile").
-		Preload("Profile.User").Preload("Profile.FollowedBy").First(&post, id).Error != nil {
+	err := withPostPreloads(s.db, jwt.ID).
+		Preload("Messages", func(db *gorm.DB) *gorm.DB { return db.Order("messages.id") }).
+		Preload("Messages.Profile").Preload("Messages.Profile.User").
+		First(&post, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return pkg.NewNotFound[models.PostResponse]("Not found post")
+	}
+	if err != nil {
+		return errorResponse[models.PostResponse](err)
 	}
 
 	return pkg.NewOk(postToResponsePost(jwt.ID, &post))
@@ -109,41 +115,32 @@ func (s *PostService) GetPostByID(id uint, jwt *models.JWTDto) *pkg.ApiResponse[
 
 func (s *PostService) GetPostsByUser(pagination *pkg.Pagination[models.PostResponse], username string, jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
 	var profile models.Profile
-	if s.db.Preload("User").Where("username =?", username).Joins("JOIN users ON profiles.user_id = users.id").First(&profile).Error != nil {
+	err := s.db.Preload("User").Where("username =?", username).Joins("JOIN users ON profiles.user_id = users.id").First(&profile).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return pkg.NewNotFound[pkg.Pagination[models.PostResponse]]("Profile not found")
 	}
-
-	id := profile.ID
-
-	var posts []models.Post
-	pagination.Count(s.db.Where("profile_id =?", id).Model(&models.Post{}))
-
-	s.db.Where("profile_id =?", id).Scopes(pagination.Paginate).
-		Preload("Reactions").
-		Preload("Profile").Preload("Profile.User").Preload("Profile.FollowedBy").
-		Preload("RePost").Preload("RePost.Reactions").
-		Preload("RePost.Profile").Preload("RePost.Profile.User").Preload("RePost.Profile.FollowedBy").Find(&posts)
-
-	var response []models.PostResponse
-
-	for _, v := range posts {
-		response = append(response, *postToResponsePost(jwt.ID, &v))
+	if err != nil {
+		return errorResponse[pkg.Pagination[models.PostResponse]](err)
 	}
 
-	pagination.Rows = response
-
-	return pkg.NewOk(pagination)
+	return s.getPostsWhere(pagination, jwt, "profile_id =?", profile.ID)
 }
 
 func (s *PostService) GetPostsByRePostId(pagination *pkg.Pagination[models.PostResponse], id uint, jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
-	var posts []models.Post
-	pagination.Count(s.db.Where("re_post_id =?", id).Model(&models.Post{}))
+	return s.getPostsWhere(pagination, jwt, "re_post_id =?", id)
+}
 
-	s.db.Where("re_post_id =?", id).Scopes(pagination.Paginate).
-		Preload("Reactions").
-		Preload("Profile").Preload("Profile.User").Preload("Profile.FollowedBy").
-		Preload("RePost").Preload("RePost.Reactions").
-		Preload("RePost.Profile").Preload("RePost.Profile.User").Preload("RePost.Profile.FollowedBy").Find(&posts)
+func (s *PostService) getPostsWhere(pagination *pkg.Pagination[models.PostResponse], jwt *models.JWTDto, condition string, id uint) *pkg.ApiResponse[pkg.Pagination[models.PostResponse]] {
+	if err := pagination.Count(s.db.Where(condition, id).Model(&models.Post{})); err != nil {
+		return errorResponse[pkg.Pagination[models.PostResponse]](err)
+	}
+
+	var posts []models.Post
+	err := withPostPreloads(s.db.Where(condition, id), jwt.ID).
+		Order("posts.id DESC").Scopes(pagination.Paginate).Find(&posts).Error
+	if err != nil {
+		return errorResponse[pkg.Pagination[models.PostResponse]](err)
+	}
 
 	var response []models.PostResponse
 
@@ -156,57 +153,79 @@ func (s *PostService) GetPostsByRePostId(pagination *pkg.Pagination[models.PostR
 	return pkg.NewOk(pagination)
 }
 
-func (s *PostService) NewPost(request *models.PostRequest, jwt *models.JWTDto) *pkg.SingleApiResponse {
-	if request.PhotoID != nil && s.db.First(&models.Photo{}, request.PhotoID).Error != nil {
-		return pkg.NewSingleNotFound("Photo not found")
+// incrementCounter adds delta to a counter column of a post in one UPDATE,
+// so concurrent requests never lose an increment.
+func incrementCounter(tx *gorm.DB, postID uint, column string, delta int) error {
+	result := tx.Model(&models.Post{}).Where("id = ?", postID).
+		Update(column, gorm.Expr(column+" + ?", delta))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return notFound("Post not found")
 	}
 
-	if request.RePostID != nil {
-		var post models.Post
-		if s.db.First(&post, request.RePostID).Error != nil {
-			return pkg.NewSingleNotFound("Post not found")
+	return nil
+}
+
+func (s *PostService) NewPost(request *models.PostRequest, jwt *models.JWTDto) *pkg.SingleApiResponse {
+	return singleResponse(s.db.Transaction(func(tx *gorm.DB) error {
+		if request.PhotoID != nil {
+			err := tx.First(&models.Photo{}, *request.PhotoID).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return notFound("Photo not found")
+			}
+			if err != nil {
+				return err
+			}
 		}
 
-		post.CantRePosts++
-		s.db.Where("id =?", request.RePostID).Updates(&post)
+		if request.RePostID != nil {
+			if err := incrementCounter(tx, *request.RePostID, "cant_re_posts", 1); err != nil {
+				return err
+			}
+		}
 
-	}
-
-	s.db.Create(&models.Post{ProfileID: jwt.ID, PhotoID: request.PhotoID, RePostID: request.RePostID, RichText: request.RichText})
-
-	return pkg.NewSingleOkSingle()
+		return tx.Create(&models.Post{ProfileID: jwt.ID, PhotoID: request.PhotoID, RePostID: request.RePostID, RichText: request.RichText}).Error
+	}))
 }
 
 func (s *PostService) MessagePost(request *models.MessageRequest, id uint, jwt *models.JWTDto) *pkg.SingleApiResponse {
-	var post models.Post
-	if s.db.First(&post, id).Error != nil {
-		return pkg.NewSingleNotFound("Post not found")
-	}
+	return singleResponse(s.db.Transaction(func(tx *gorm.DB) error {
+		if err := incrementCounter(tx, id, "cant_messages", 1); err != nil {
+			return err
+		}
 
-	post.CantMessages++
-	s.db.Create(&models.Message{ProfileID: jwt.ID, RichText: request.RichText, PostID: id})
-	s.db.Where("id =?", id).Updates(&post)
-
-	return pkg.NewSingleOkSingle()
+		return tx.Create(&models.Message{ProfileID: jwt.ID, RichText: request.RichText, PostID: id}).Error
+	}))
 }
 
 func (s *PostService) ReactionPost(id uint, jwt *models.JWTDto) *pkg.SingleApiResponse {
-	var post models.Post
-	if s.db.First(&post, id).Error != nil {
-		return pkg.NewSingleNotFound("Not fount post")
-	}
+	return singleResponse(s.db.Transaction(func(tx *gorm.DB) error {
+		// Lock the post so two concurrent toggles of the same user cannot both
+		// see "no reaction" and create it twice
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&models.Post{}, id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return notFound("Post not found")
+		}
+		if err != nil {
+			return err
+		}
 
-	if s.db.Where("profile_id =? AND post_id =?", jwt.ID, id).First(&models.Reaction{}).Error != nil {
-		s.db.Create(&models.Reaction{ProfileID: jwt.ID, PostID: id})
-		post.CantReactions++
-	} else {
-		s.db.Where("profile_id =? AND post_id =?", jwt.ID, id).Delete(&models.Reaction{})
-		post.CantReactions--
-	}
+		result := tx.Where("profile_id =? AND post_id =?", jwt.ID, id).Delete(&models.Reaction{})
+		if result.Error != nil {
+			return result.Error
+		}
 
-	s.db.Where("id =?", id).Updates(&post)
+		if result.RowsAffected > 0 {
+			return incrementCounter(tx, id, "cant_reactions", -1)
+		}
 
-	return pkg.NewSingleOkSingle()
+		if err := tx.Create(&models.Reaction{ProfileID: jwt.ID, PostID: id}).Error; err != nil {
+			return err
+		}
+		return incrementCounter(tx, id, "cant_reactions", 1)
+	}))
 }
 
 func NewPostService(db *gorm.DB) *PostService {
