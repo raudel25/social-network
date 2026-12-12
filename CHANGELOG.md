@@ -11,6 +11,14 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `GET /docs` to read it and try every route with a token.
 - Versioned releases: each one is a GitHub release with its notes from this
   changelog, and its version is the one of the API in `/docs`.
+- Photos are saved in Cloudinary when `CLOUDINARY_URL` is set (in
+  `./uploads` otherwise, for development): the disk of the container was lost
+  on every deploy. `GET /photo/:id` redirects to them; photos saved before
+  on the disk are still served from it.
+- Logs are JSON lines with `log/slog` (`LOG_FORMAT=text` for readable
+  ones): one line per request with its id (`X-Request-ID`), route, status,
+  duration and user, and the cause of a `500` or a panic in it. Queries
+  slower than 200 ms are logged.
 
 ### Changed
 
@@ -28,6 +36,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without `SECRET_KEY` or a database. The `-env` flag was removed.
 - CORS only allows the origins in `CORS_ORIGINS` (comma separated); every
   origin when it is not set.
+- The schema is managed with versioned migrations (goose, embedded in the
+  binary) instead of GORM's `AutoMigrate`; they run on startup. The first one
+  is the existing schema, so production keeps its data.
+- The Docker image is built in two stages: a static binary on distroless,
+  without shell or compiler, as a user without privileges (26.6 MB).
+  `docker-compose.yml` runs it with the variables of `.env`.
 
 ### Fixed
 
@@ -66,23 +80,6 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Page sizes above 100 are `400`; a limit of `0` divided by zero.
 - Photo uploads accept only JPEG, PNG, GIF and WebP images (checked by their
   content) of up to 5 MB: `415` and `413` otherwise.
-
-- The schema is managed with versioned migrations (goose, embedded in the
-  binary) instead of GORM's `AutoMigrate`; they run on startup. The first one
-  is the existing schema, so production keeps its data.
-- The Docker image is built in two stages: a static binary on distroless,
-  without shell or compiler, as a user without privileges (26.6 MB).
-  `docker-compose.yml` runs it with the variables of `.env`.
-
-- Photos are saved in Cloudinary when `CLOUDINARY_URL` is set (in
-  `./uploads` otherwise, for development): the disk of the container was lost
-  on every deploy. `GET /photo/:id` redirects to them; photos saved before
-  on the disk are still served from it.
-
-- Logs are JSON lines with `log/slog` (`LOG_FORMAT=text` for readable
-  ones): one line per request with its id (`X-Request-ID`), route, status,
-  duration and user, and the cause of a `500` or a panic in it. Queries
-  slower than 200 ms are logged.
 
 ### Removed
 
