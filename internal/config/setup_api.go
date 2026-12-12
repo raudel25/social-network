@@ -44,17 +44,17 @@ func SetupApi(config models.Config) *gin.Engine {
 }
 
 func authRoutes(r *gin.Engine, authService *services.AuthService, jwtService *services.JWTService) {
-	controller := controllers.NewUserController(authService, jwtService)
+	controller := controllers.NewUserController(authService)
 	auth := r.Group("/auth")
 
 	auth.POST("/login", controller.Login)
 	auth.POST("/register", controller.Register)
-	auth.POST("/renew", controller.Renew)
+	auth.POST("/renew", controllers.AuthMiddleware(jwtService), controller.Renew)
 }
 
 func postRoutes(r *gin.Engine, postService *services.PostService, jwtService *services.JWTService) {
-	controller := controllers.NewPostController(postService, jwtService)
-	post := r.Group("/post")
+	controller := controllers.NewPostController(postService)
+	post := r.Group("/post", controllers.AuthMiddleware(jwtService))
 
 	post.POST("", controller.NewPost)
 	post.GET("", controller.GetPost)
@@ -66,8 +66,8 @@ func postRoutes(r *gin.Engine, postService *services.PostService, jwtService *se
 }
 
 func profileRoutes(r *gin.Engine, profileService *services.ProfileService, jwtService *services.JWTService) {
-	controller := controllers.NewProfileController(profileService, jwtService)
-	post := r.Group("/profile")
+	controller := controllers.NewProfileController(profileService)
+	post := r.Group("/profile", controllers.AuthMiddleware(jwtService))
 
 	post.GET("", controller.GetProfiles)
 	post.GET("/search", controller.GetSearch)
@@ -80,9 +80,9 @@ func profileRoutes(r *gin.Engine, profileService *services.ProfileService, jwtSe
 }
 
 func photoRoutes(r *gin.Engine, photoService *services.PhotoService, jwtService *services.JWTService) {
-	controller := controllers.NewPhotoController(photoService, jwtService)
+	controller := controllers.NewPhotoController(photoService)
 	photo := r.Group("/photo")
 
 	photo.GET("/:id", controller.GetPhoto)
-	photo.POST("/upload", controller.UploadPhoto)
+	photo.POST("/upload", controllers.AuthMiddleware(jwtService), controller.UploadPhoto)
 }

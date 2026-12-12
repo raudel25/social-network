@@ -9,7 +9,6 @@ import (
 
 type UserController struct {
 	authService *services.AuthService
-	jwtService  *services.JWTService
 }
 
 func (s *UserController) Login(c *gin.Context) {
@@ -38,17 +37,10 @@ func (s *UserController) Register(c *gin.Context) {
 }
 
 func (s *UserController) Renew(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
-	s.authService.Renew(checkAuthorized.Data).Response(c)
+	s.authService.Renew(GetJWT(c)).Response(c)
 
 }
 
-func NewUserController(authService *services.AuthService, jwtService *services.JWTService) *UserController {
-	return &UserController{authService: authService, jwtService: jwtService}
+func NewUserController(authService *services.AuthService) *UserController {
+	return &UserController{authService: authService}
 }

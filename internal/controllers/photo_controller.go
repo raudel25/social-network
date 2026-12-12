@@ -12,11 +12,10 @@ import (
 
 type PhotoController struct {
 	photoService *services.PhotoService
-	jwtService   *services.JWTService
 }
 
-func NewPhotoController(photoService *services.PhotoService, jwtService *services.JWTService) *PhotoController {
-	return &PhotoController{photoService: photoService, jwtService: jwtService}
+func NewPhotoController(photoService *services.PhotoService) *PhotoController {
+	return &PhotoController{photoService: photoService}
 }
 
 func (s *PhotoController) GetPhoto(c *gin.Context) {
@@ -49,12 +48,6 @@ func (s *PhotoController) GetPhoto(c *gin.Context) {
 }
 
 func (s *PhotoController) UploadPhoto(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	file, err := c.FormFile("file")
 
 	if err != nil {

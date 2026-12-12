@@ -6,6 +6,7 @@ import (
 	"social-network-api/internal/pkg"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ProfileService struct {
@@ -214,15 +215,20 @@ func NewProfileService(db *gorm.DB) *ProfileService {
 
 func (s *ProfileService) Search(pagination *pkg.Pagination[models.ProfileResponse], search string, jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.ProfileResponse]] {
 	q := 5
-	println(search)
+	searchCondition := "levenshtein(users.username, ?) <= ? OR levenshtein(profiles.name, ?) <= ?"
+
 	pagination.Count(s.db.Table("users").Joins("JOIN profiles on users.id = profiles.user_id").
-		Where(fmt.Sprintf("levenshtein(users.username,'%s') <= %d or levenshtein(profiles.name,'%s') <= %d", search, q, search, q)))
+		Where(searchCondition, search, q, search, q))
 
 	var searchProfiles []models.Profile
 
 	s.db.Table("profiles").Joins("JOIN users on users.id = profiles.user_id").
-		Where(fmt.Sprintf("levenshtein(users.username,'%s') <= %d or levenshtein(profiles.name,'%s') <= %d", search, q, search, q)).
-		Order(fmt.Sprintf("LEAST(levenshtein(users.username,'%s'),levenshtein(profiles.name,'%s')) ASC", search, search)).
+		Where(searchCondition, search, q, search, q).
+		Order(clause.OrderBy{Expression: clause.Expr{
+			SQL:                "LEAST(levenshtein(users.username, ?), levenshtein(profiles.name, ?)) ASC",
+			Vars:               []interface{}{search, search},
+			WithoutParentheses: true,
+		}}).
 		Scopes(pagination.Paginate).Preload("User").Preload("FollowedBy").Find(&searchProfiles)
 
 	var profiles []models.ProfileResponse

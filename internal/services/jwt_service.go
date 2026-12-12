@@ -42,9 +42,7 @@ func (s *JWTService) CheckJWT(tokenString string) (*jwt.Token, error) {
 		return nil, err
 	}
 
-	if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-		fmt.Println(claims)
-	} else {
+	if !token.Valid {
 		return nil, fmt.Errorf("invalid token")
 	}
 

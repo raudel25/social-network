@@ -8,69 +8,40 @@ import (
 )
 
 type ProfileController struct {
-	jwtService     *services.JWTService
 	profileService *services.ProfileService
 }
 
 func (s *ProfileController) GetProfiles(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	checkPagination := CheckPagination[models.ProfileResponse](c)
 	if !checkPagination.Ok() {
 		checkPagination.Response(c)
 		return
 	}
 
-	s.profileService.GetByRecommendationProfile(checkPagination.Data, checkAuthorized.Data).Response(c)
+	s.profileService.GetByRecommendationProfile(checkPagination.Data, GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) GetByFollowed(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	checkPagination := CheckPagination[models.ProfileResponse](c)
 	if !checkPagination.Ok() {
 		checkPagination.Response(c)
 		return
 	}
 
-	s.profileService.GetByFollowed(checkPagination.Data, c.Param("username"), checkAuthorized.Data).Response(c)
+	s.profileService.GetByFollowed(checkPagination.Data, c.Param("username"), GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) GetByFollower(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	checkPagination := CheckPagination[models.ProfileResponse](c)
 	if !checkPagination.Ok() {
 		checkPagination.Response(c)
 		return
 	}
 
-	s.profileService.GetByFollower(checkPagination.Data, c.Param("username"), checkAuthorized.Data).Response(c)
+	s.profileService.GetByFollower(checkPagination.Data, c.Param("username"), GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) GetReactionsPost(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	checkPagination := CheckPagination[models.ProfileResponse](c)
 	if !checkPagination.Ok() {
 		checkPagination.Response(c)
@@ -83,45 +54,24 @@ func (s *ProfileController) GetReactionsPost(c *gin.Context) {
 		return
 	}
 
-	s.profileService.GetReactionsPost(checkPagination.Data, *idRequest.Data, checkAuthorized.Data).Response(c)
+	s.profileService.GetReactionsPost(checkPagination.Data, *idRequest.Data, GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) GetSearch(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	checkPagination := CheckPagination[models.ProfileResponse](c)
 	if !checkPagination.Ok() {
 		checkPagination.Response(c)
 		return
 	}
 
-	s.profileService.Search(checkPagination.Data, c.Query("search"), checkAuthorized.Data).Response(c)
+	s.profileService.Search(checkPagination.Data, c.Query("search"), GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) GetByUsername(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
-	s.profileService.GetByUsername(c.Param("username"), checkAuthorized.Data).Response(c)
+	s.profileService.GetByUsername(c.Param("username"), GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) EditProfile(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	var request models.ProfileRequest
 
 	checkRequest := CheckRequest(c, &request)
@@ -130,26 +80,19 @@ func (s *ProfileController) EditProfile(c *gin.Context) {
 		return
 	}
 
-	s.profileService.EditProfile(&request, checkAuthorized.Data).Response(c)
+	s.profileService.EditProfile(&request, GetJWT(c)).Response(c)
 }
 
 func (s *ProfileController) FollowUnFollow(c *gin.Context) {
-	checkAuthorized := CheckAuthorized(c, s.jwtService)
-
-	if !checkAuthorized.Ok() {
-		checkAuthorized.Response(c)
-		return
-	}
-
 	idRequest := CheckId(c)
 	if !idRequest.Ok() {
 		idRequest.Response(c)
 		return
 	}
 
-	s.profileService.FollowUnFollow(*idRequest.Data, checkAuthorized.Data).Response(c)
+	s.profileService.FollowUnFollow(*idRequest.Data, GetJWT(c)).Response(c)
 }
 
-func NewProfileController(profileService *services.ProfileService, jwtService *services.JWTService) *ProfileController {
-	return &ProfileController{jwtService: jwtService, profileService: profileService}
+func NewProfileController(profileService *services.ProfileService) *ProfileController {
+	return &ProfileController{profileService: profileService}
 }
