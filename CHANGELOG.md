@@ -64,6 +64,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without shell or compiler, as a user without privileges (26.6 MB).
   `docker-compose.yml` runs it with the variables of `.env`.
 
+- Photos are saved in Cloudinary when `CLOUDINARY_URL` is set (in
+  `./uploads` otherwise, for development): the disk of the container was lost
+  on every deploy. `GET /photo/:id` redirects to them; photos saved before
+  on the disk are still served from it.
+
 ### Removed
 
 - `config.json`, which was not read by the app.

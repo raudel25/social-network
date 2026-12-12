@@ -121,6 +121,16 @@ logged and answered with a `500` that does not leak it.
   (an unknown user is compared against a dummy hash of the same cost).
 - **Uploads** must be JPEG, PNG, GIF or WebP, detected from their content,
   not their name, and at most 5 MB.
+
+### Photos in Cloudinary
+
+A container's disk is lost on every deploy, so photos go to
+[Cloudinary](https://cloudinary.com) through a `Storage` interface, with the
+local disk as the implementation for development. The upload is a signed
+request to Cloudinary's API, about 60 lines of plain HTTP instead of its SDK;
+the signature is tested against the example of Cloudinary's documentation.
+`GET /photo/:id` keeps its contract and redirects to the CDN, so the client
+did not change.
 - **Configuration comes from the environment**; the app refuses to start
   without a secret key, and CORS only allows the origins in `CORS_ORIGINS`.
 
@@ -209,6 +219,7 @@ Or everything in Docker: `docker compose up`.
 | `CONNECTION_STRING` | PostgreSQL connection string; or `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` |
 | `SECRET_KEY` | Signs the JWTs. Required: `openssl rand -base64 48` |
 | `CORS_ORIGINS` | Allowed origins, comma separated; every origin if empty |
+| `CLOUDINARY_URL` | `cloudinary://<api_key>:<api_secret>@<cloud_name>`; photos go to `./uploads` if empty |
 | `PORT` | Port to listen on (default `5000`, or the `-port` flag) |
 
 ## Deployment
@@ -228,13 +239,12 @@ internal/services/        business rules, queries and transactions
 internal/models/          GORM models and request/response DTOs
 internal/db/              connection and migrations (internal/db/migrations)
 internal/pkg/             ApiResponse, Pagination and CursorPage
+internal/storage/         where photos are saved: Cloudinary or the local disk
 internal/testdb/          PostgreSQL in Docker for the integration tests
 ```
 
 ## Known limitations
 
-- Photos are stored on the local disk, which is lost on every deploy on
-  Render; they belong in object storage (S3 or R2).
 - A post counts as seen when the feed delivers it, not when it is on screen:
   posts loaded but not scrolled to are not shown again. The client could
   report what it actually displayed.

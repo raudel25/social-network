@@ -32,6 +32,7 @@ internal/services/          business logic and database access
 internal/models/            GORM models (*_model.go) and request/response DTOs (*_dto.go)
 internal/db/                connection and migrations (goose, embedded SQL)
 internal/db/migrations/     NNNNN_name.sql, applied in order on startup
+internal/storage/           Storage for photos: Cloudinary (CLOUDINARY_URL) or ./uploads
 internal/testdb/            starts PostgreSQL in Docker for the integration tests
 internal/pkg/               ApiResponse[T] and Pagination[T]
 ```
