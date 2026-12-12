@@ -30,7 +30,9 @@ internal/config/            router setup: routes, CORS, auth middleware per grou
 internal/controllers/       HTTP handlers; auth_middleware.go validates the JWT
 internal/services/          business logic and database access
 internal/models/            GORM models (*_model.go) and request/response DTOs (*_dto.go)
-internal/db/                connection and AutoMigrate
+internal/db/                connection and migrations (goose, embedded SQL)
+internal/db/migrations/     NNNNN_name.sql, applied in order on startup
+internal/testdb/            starts PostgreSQL in Docker for the integration tests
 internal/pkg/               ApiResponse[T] and Pagination[T]
 ```
 
@@ -41,6 +43,23 @@ All configuration comes from environment variables (see `.env.example`).
 (Render) the variables are set in the service's Environment tab. The app
 refuses to start without `SECRET_KEY` and a database (`CONNECTION_STRING` or
 `DB_*`). Never commit secrets: no config files with credentials.
+
+## Migrations
+
+The schema lives in `internal/db/migrations`, never in the models: GORM's
+`AutoMigrate` is not used. `db.ConnectDatabase` applies the pending migrations
+on startup, each in a transaction, with goose.
+
+- A change to the schema is a new file `NNNNN_description.sql` with
+  `-- +goose Up` and `-- +goose Down` (and `StatementBegin`/`StatementEnd`
+  around `DO` blocks). Never edit a migration that is in `main`: production
+  already ran it.
+- `00001_baseline.sql` is the schema that `AutoMigrate` created before
+  (`testdata/automigrate_schema.sql`, a `pg_dump` of it); it does nothing on
+  a database that already has it, like production.
+- `internal/db/migrations_test.go` checks that the baseline equals that
+  schema, that the migrations upgrade it with its data, and that every
+  migration goes down and up again.
 
 ## Branches and deploys
 

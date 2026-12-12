@@ -34,6 +34,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   posts. Lists now run a fixed number of queries and only load the viewer's
   reaction and follow.
 - Indexes for the feed, follows, reactions, messages and seen posts.
+- The foreign key of `seen_posts.profile_id` referenced `users` instead of
+  `profiles`.
 - SQL injection in the profile search: the search text is now a query
   parameter.
 - A token with a valid signature but malformed claims returned a panic
@@ -54,6 +56,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Page sizes above 100 are `400`; a limit of `0` divided by zero.
 - Photo uploads accept only JPEG, PNG, GIF and WebP images (checked by their
   content) of up to 5 MB: `415` and `413` otherwise.
+
+- The schema is managed with versioned migrations (goose, embedded in the
+  binary) instead of GORM's `AutoMigrate`; they run on startup. The first one
+  is the existing schema, so production keeps its data.
+- The Docker image is built in two stages: a static binary on distroless,
+  without shell or compiler, as a user without privileges.
+  `docker-compose.yml` runs it with the variables of `.env`.
 
 ### Removed
 
