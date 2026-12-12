@@ -16,6 +16,10 @@ func isEmailValid(e string) bool {
 	return emailRegex.MatchString(e)
 }
 
+// Hash (same cost as HashPassword) of a random value nobody knows, compared in
+// Login when the user does not exist.
+const dummyPasswordHash = "$2a$14$vZqUWIT77GVc9OLnqqETiOLgBEexuYRF0RKHmaDhru4.9CIAsSK.S"
+
 func HashPassword(password string) (string, error) {
 	bytes, err := bcrypt.GenerateFromPassword([]byte(password), 14) // El segundo parámetro es el costo, ajustable según necesidades
 	return string(bytes), err
@@ -79,7 +83,9 @@ func (s *AuthService) Login(request *models.LoginRequest) *pkg.ApiResponse[model
 
 	var user models.User
 	if s.db.Where("username = ? OR email = ?", request.Username, request.Username).First(&user).Error != nil {
-		return pkg.NewApiResponse[models.LoginResponse](http.StatusNotFound, "Incorrect user or password", nil)
+		// Compare anyway so an unknown user takes as long as a wrong password
+		CheckPasswordHash(request.Password, dummyPasswordHash)
+		return pkg.NewApiResponse[models.LoginResponse](http.StatusUnauthorized, "Incorrect user or password", nil)
 	}
 
 	if !CheckPasswordHash(request.Password, user.Password) {
