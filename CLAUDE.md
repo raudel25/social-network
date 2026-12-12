@@ -63,7 +63,8 @@ on startup, each in a transaction, with goose.
 
 ## Branches and deploys
 
-- `develop` is the working branch. `main` only receives releases.
+- `develop` is the working branch and the default branch on GitHub (also in
+  social-network-client). `main` only receives releases.
 - Render deploys `main` automatically on every push, so never commit or push
   directly to `main`: merge `develop` into it, and always confirm with the
   user before pushing `main`.
