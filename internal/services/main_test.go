@@ -9,9 +9,8 @@ import (
 
 	"social-network-api/internal/db"
 	"social-network-api/internal/models"
+	"social-network-api/internal/testdb"
 
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"gorm.io/gorm"
 )
 
@@ -25,18 +24,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 
-	ctx := context.Background()
-	container, err := postgres.Run(ctx, "postgres:16",
-		postgres.WithDatabase("social_network"),
-		postgres.WithUsername("test"),
-		postgres.WithPassword("test"),
-		postgres.BasicWaitStrategies(),
-	)
-	if err != nil {
-		log.Fatalf("starting postgres (is Docker running? use -short to skip): %s", err)
-	}
-
-	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	dsn, stop, err := testdb.Start(context.Background())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,9 +32,7 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 
-	if err := testcontainers.TerminateContainer(container); err != nil {
-		log.Printf("terminating postgres: %s", err)
-	}
+	stop()
 	os.Exit(code)
 }
 

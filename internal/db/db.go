@@ -1,14 +1,22 @@
 package db
 
 import (
+	"context"
+	"embed"
 	"fmt"
+	"io/fs"
 	"log"
+
+	"github.com/pressly/goose/v3"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"social-network-api/internal/models"
 )
+
+//go:embed migrations/*.sql
+var migrations embed.FS
 
 func ConnectDatabase(config models.Config) *gorm.DB {
 	dsn := connectionString(config)
@@ -18,32 +26,40 @@ func ConnectDatabase(config models.Config) *gorm.DB {
 		log.Fatalf("Failed to connect to database!")
 	}
 
-	migrationsDb(db)
+	if err := Migrate(context.Background(), db); err != nil {
+		log.Fatalf("Error migrating: %s", err)
+	}
 
 	return db
 }
 
-func migrationsDb(db *gorm.DB) {
-	// levenshtein(), used by the profile search
-	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS fuzzystrmatch").Error; err != nil {
-		log.Printf("Could not create extension fuzzystrmatch, the profile search will fail: %s", err)
+// Migrate applies the migrations of internal/db/migrations that the database
+// does not have yet, each one in a transaction.
+func Migrate(ctx context.Context, db *gorm.DB) error {
+	provider, err := newProvider(db)
+	if err != nil {
+		return err
 	}
 
-	migrateDb(db, &models.User{})
-	migrateDb(db, &models.Profile{})
-	migrateDb(db, &models.Photo{})
-	migrateDb(db, &models.Follow{})
-	migrateDb(db, &models.Post{})
-	migrateDb(db, &models.Message{})
-	migrateDb(db, &models.Reaction{})
-	migrateDb(db, &models.SeenPost{})
+	results, err := provider.Up(ctx)
+	for _, result := range results {
+		log.Printf("Applied migration %s in %s", result.Source.Path, result.Duration)
+	}
+	return err
 }
 
-func migrateDb(db *gorm.DB, model interface{}) {
-	err := db.AutoMigrate(model)
+func newProvider(db *gorm.DB) (*goose.Provider, error) {
+	sqlDB, err := db.DB()
 	if err != nil {
-		log.Fatalf("Error migrating: %s", err)
+		return nil, err
 	}
+
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return nil, err
+	}
+
+	return goose.NewProvider(goose.DialectPostgres, sqlDB, files)
 }
 
 func connectionString(config models.Config) string {

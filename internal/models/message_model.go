@@ -9,5 +9,5 @@ type Message struct {
 	ProfileID uint
 	Profile   Profile  `gorm:"foreignKey:ProfileID"`
 	RichText  RichText `gorm:"type:jsonb"`
-	PostID    uint     `gorm:"index"`
+	PostID    uint
 }
