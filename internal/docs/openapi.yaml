@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Social Network API
-  version: "0.0.0"
+  version: "1.0.0"
   description: |
     The REST API of a small social network: profiles, follows, posts with
     rich text and photos, reposts, comments, reactions, a personal feed and
