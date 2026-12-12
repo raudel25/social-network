@@ -69,6 +69,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on every deploy. `GET /photo/:id` redirects to them; photos saved before
   on the disk are still served from it.
 
+- Logs are JSON lines with `log/slog` (`LOG_FORMAT=text` for readable
+  ones): one line per request with its id (`X-Request-ID`), route, status,
+  duration and user, and the cause of a `500` or a panic in it. Queries
+  slower than 200 ms are logged.
+
 ### Removed
 
 - `config.json`, which was not read by the app.

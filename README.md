@@ -153,6 +153,21 @@ check that:
 - a database with that schema and data is upgraded without losing it;
 - every migration goes down and up again.
 
+### Logs
+
+Logs are JSON lines (`log/slog`), one per request with its id, route,
+status, duration and user:
+
+```json
+{"level":"INFO","msg":"request","request_id":"demo-1","method":"GET","path":"/post","status":401,"duration_ms":0,"ip":"::1"}
+```
+
+The id comes from `X-Request-ID` or is generated, and is returned in that
+header so a client can report it. A `500` tells the client nothing; its
+cause (the database error, or a panic with its stack) goes in the line of
+its request instead. Paths are logged without their query string, which may
+carry tokens, and queries slower than 200 ms are logged too.
+
 ## Testing
 
 ```sh
@@ -220,6 +235,7 @@ Or everything in Docker: `docker compose up`.
 | `SECRET_KEY` | Signs the JWTs. Required: `openssl rand -base64 48` |
 | `CORS_ORIGINS` | Allowed origins, comma separated; every origin if empty |
 | `CLOUDINARY_URL` | `cloudinary://<api_key>:<api_secret>@<cloud_name>`; photos go to `./uploads` if empty |
+| `LOG_FORMAT` | `text` for readable logs; JSON lines otherwise |
 | `PORT` | Port to listen on (default `5000`, or the `-port` flag) |
 
 ## Deployment
@@ -249,7 +265,6 @@ internal/testdb/          PostgreSQL in Docker for the integration tests
   posts loaded but not scrolled to are not shown again. The client could
   report what it actually displayed.
 - There is no rate limiting on login or registration.
-- Logs are plain text, not structured.
 - The API has no OpenAPI description yet.
 
 ## License

@@ -92,6 +92,10 @@ on startup, each in a transaction, with goose.
   of rows: `TestFeedQueriesDoNotGrowWithThePosts` shows how to check it.
 - The feed is read with a cursor (`pkg.CursorPage`); the other lists, which
   do not change while they are read, with pages (`pkg.Pagination`).
+- Log with `log/slog`, never `log` or `fmt.Print`. In a handler, attach the
+  cause of a failure to the request (`c.Error(err)`, or return
+  `pkg.NewInternalError(err)` from a service): `RequestLogger` logs it in the
+  line of the request, with its id.
 - Every change to the database gets an integration test in
   `internal/services`; concurrency bugs get a test that runs the calls at the
   same time (`concurrently`).
