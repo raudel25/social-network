@@ -65,6 +65,12 @@ refuses to start without `SECRET_KEY` and a database (`CONNECTION_STRING` or
 - Counters (`cant_*`) change only with `incrementCounter` (one atomic
   `UPDATE`), never by reading, incrementing and saving the row. Toggles
   (reactions, follows) lock the parent row with `FOR UPDATE` first.
+- Lists of posts load their associations with `withPostPreloads` (one query
+  per association, only the viewer's reactions and follows) and always have
+  an `ORDER BY`. A list must run the same number of queries for any number
+  of rows: `TestFeedQueriesDoNotGrowWithThePosts` shows how to check it.
+- The feed is read with a cursor (`pkg.CursorPage`); the other lists, which
+  do not change while they are read, with pages (`pkg.Pagination`).
 - Every change to the database gets an integration test in
   `internal/services`; concurrency bugs get a test that runs the calls at the
   same time (`concurrently`).

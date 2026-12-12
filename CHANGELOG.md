@@ -7,6 +7,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The feed (`GET /post`) is read with a cursor: `?limit=10&cursor=<id>`
+  answers `{ rows, nextCursor }` (`null` on the last page) instead of
+  `page`/`totalPages`, so posts published while scrolling never shift or
+  repeat a page. It has the viewer's own posts and those of the profiles they
+  follow, newest first, and never shows a post the viewer already saw.
+  Requires the client with cursor support (social-network-client).
 - Authentication is a middleware on the route groups instead of a check in
   every handler. The `Authorization` header accepts `Bearer <token>` as well
   as the bare token.
@@ -18,6 +24,16 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Unfollowed profiles kept appearing in the feed, and so did deleted posts.
+- The feed had no order, so its pages could repeat or skip posts; the posts
+  of a profile and the reposts of a post had no order either (now newest
+  first).
+- Reposts in the feed came without the original post.
+- The feed ran two queries per post and computed the previous page again on
+  every request; every list loaded all the reactions and follows of its
+  posts. Lists now run a fixed number of queries and only load the viewer's
+  reaction and follow.
+- Indexes for the feed, follows, reactions, messages and seen posts.
 - SQL injection in the profile search: the search text is now a query
   parameter.
 - A token with a valid signature but malformed claims returned a panic
