@@ -9,6 +9,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - OpenAPI description of the API in `GET /openapi.yaml`, and Swagger UI in
   `GET /docs` to read it and try every route with a token.
+- Versioned releases: each one is a GitHub release with its notes from this
+  changelog, and its version is the one of the API in `/docs`.
 
 ### Changed
 
@@ -16,7 +18,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   answers `{ rows, nextCursor }` (`null` on the last page) instead of
   `page`/`totalPages`, so posts published while scrolling never shift or
   repeat a page. It has the viewer's own posts and those of the profiles they
-  follow, newest first, and never shows a post the viewer already saw.
+  follow, newest first.
   Requires the client with cursor support (social-network-client).
 - Authentication is a middleware on the route groups instead of a check in
   every handler. The `Authorization` header accepts `Bearer <token>` as well
@@ -29,6 +31,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Reloading the feed, or opening it in another tab, showed it empty: it left
+  out every post it had delivered before. Reading the feed no longer changes
+  it.
 - Unfollowed profiles kept appearing in the feed, and so did deleted posts.
 - The feed had no order, so its pages could repeat or skip posts; the posts
   of a profile and the reposts of a post had no order either (now newest

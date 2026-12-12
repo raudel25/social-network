@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Social Network API
-  version: "1.0"
+  version: "0.0.0"
   description: |
     The REST API of a small social network: profiles, follows, posts with
     rich text and photos, reposts, comments, reactions, a personal feed and
@@ -87,9 +87,9 @@ paths:
       summary: The feed
       description: |
         The viewer's own posts and those of the profiles they follow, newest
-        first, without the posts the feed already delivered to them. It is read
-        with a cursor: pass the `nextCursor` of a page to get the next one;
-        it is `null` on the last page. New posts never shift a page being read.
+        first. It is read with a cursor: pass the `nextCursor` of a page to get
+        the next one; it is `null` on the last page. New posts never shift a
+        page being read; reading the feed again starts from the newest post.
       parameters:
         - name: limit
           in: query

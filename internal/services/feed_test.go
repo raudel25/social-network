@@ -106,29 +106,36 @@ func TestFeedPagesWithACursorAndNeverRepeats(t *testing.T) {
 		}
 	}
 
-	// Loading the feed again shows only what was not seen
+	// Loading the feed again starts from the newest post, the one published
+	// while alice scrolled, followed by the first page she already read
 	again := readFeed(t, service, nil, 10, alice)
-	if got, want := fmt.Sprint(ids(again.Rows)), fmt.Sprint([]uint{published}); got != want {
-		t.Fatalf("expected %s, got %s", want, got)
-	}
-	if empty := readFeed(t, service, nil, 10, alice); len(empty.Rows) != 0 {
-		t.Fatalf("expected an empty feed, got %v", ids(empty.Rows))
+	want := append([]uint{published}, ids(first.Rows)[:9]...)
+	if got := ids(again.Rows); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("expected %v, got %v", want, got)
 	}
 }
 
-func TestFeedSeenPostsAreForTheViewerOnly(t *testing.T) {
+// Reading the feed must not change it: a reload, another tab or another
+// device show the same posts.
+func TestFeedReadTwiceIsTheSame(t *testing.T) {
 	gormDB := setupDB(t)
 	service := NewPostService(gormDB)
 
 	alice := createProfile(t, gormDB, "alice")
 	bob := createProfile(t, gormDB, "bob")
 	follow(t, gormDB, alice, bob)
-	post := createPost(t, gormDB, bob)
+	own := createPost(t, gormDB, alice)
+	fromBob := createPost(t, gormDB, bob)
 
-	readFeed(t, service, nil, 10, alice)
+	first := readFeed(t, service, nil, 10, alice)
+	second := readFeed(t, service, nil, 10, alice)
 
-	if got := ids(readFeed(t, service, nil, 10, bob).Rows); len(got) != 1 || got[0] != post {
-		t.Fatalf("bob should still see his post, got %v", got)
+	want := fmt.Sprint([]uint{fromBob, own})
+	if got := fmt.Sprint(ids(first.Rows)); got != want {
+		t.Fatalf("expected %s, got %s", want, got)
+	}
+	if got := fmt.Sprint(ids(second.Rows)); got != want {
+		t.Fatalf("read again: expected %s, got %s", want, got)
 	}
 }
 

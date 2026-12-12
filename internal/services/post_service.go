@@ -62,21 +62,17 @@ func withPostPreloads(db *gorm.DB, viewerID uint) *gorm.DB {
 	return db
 }
 
-// GetFeed returns the posts of the viewer and of the profiles they follow
-// that they have not seen yet, newest first, and marks them as seen. Pages
-// are read with a cursor (the id of the last post of the previous page) so
-// posts published while the viewer scrolls never shift or repeat a page:
-// they show up when the feed is loaded again.
+// GetFeed returns the posts of the viewer and of the profiles they follow,
+// newest first. Pages are read with a cursor (the id of the last post of the
+// previous page) so posts published while the viewer scrolls never shift or
+// repeat a page: they show up when the feed is loaded again. Loading it again
+// starts from the newest post, so a reload shows the same feed.
 func (s *PostService) GetFeed(cursor *uint, limit int, jwt *models.JWTDto) *pkg.ApiResponse[pkg.CursorPage[models.PostResponse]] {
 	query := s.db.
 		Where(`posts.profile_id = ? OR EXISTS (
 			SELECT 1 FROM follows
 			WHERE follows.follower_profile_id = ? AND follows.followed_profile_id = posts.profile_id
-			AND follows.deleted_at IS NULL)`, jwt.ID, jwt.ID).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM seen_posts
-			WHERE seen_posts.profile_id = ? AND seen_posts.post_id = posts.id
-			AND seen_posts.deleted_at IS NULL)`, jwt.ID)
+			AND follows.deleted_at IS NULL)`, jwt.ID, jwt.ID)
 	if cursor != nil {
 		query = query.Where("posts.id < ?", *cursor)
 	}
@@ -91,16 +87,6 @@ func (s *PostService) GetFeed(cursor *uint, limit int, jwt *models.JWTDto) *pkg.
 	if len(posts) > limit {
 		posts = posts[:limit]
 		page.NextCursor = &posts[limit-1].ID
-	}
-
-	if len(posts) > 0 {
-		seen := make([]models.SeenPost, len(posts))
-		for i, post := range posts {
-			seen[i] = models.SeenPost{ProfileID: jwt.ID, PostID: post.ID}
-		}
-		if err := s.db.Create(&seen).Error; err != nil {
-			return errorResponse[pkg.CursorPage[models.PostResponse]](err)
-		}
 	}
 
 	for _, post := range posts {

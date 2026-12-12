@@ -18,7 +18,7 @@ golangci-lint run ./...          # must report 0 issues
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of these, `go mod tidy` and the
-Docker build on every push and pull request. Docker Hub can be unreachable
+Docker build on every push (except `main`) and pull request. Docker Hub can be unreachable
 from this machine: the tests use the local `postgres:16` image, and need
 `TESTCONTAINERS_RYUK_DISABLED=true` when the Ryuk image cannot be pulled.
 
@@ -63,13 +63,27 @@ on startup, each in a transaction, with goose.
   schema, that the migrations upgrade it with its data, and that every
   migration goes down and up again.
 
-## Branches and deploys
+## Branches, CI and releases
 
 - `develop` is the working branch and the default branch on GitHub (also in
   social-network-client). `main` only receives releases.
 - Render deploys `main` automatically on every push, so never commit or push
-  directly to `main`: merge `develop` into it, and always confirm with the
-  user before pushing `main`.
+  directly to `main`.
+- `.github/workflows/ci.yml`: lint, tests and the Docker image, on every push
+  (except `main`) and on every pull request. It is also called by the release
+  workflow.
+- `.github/workflows/release.yml`: on every push to `main`, if the version of
+  the API (`info.version` in `internal/docs/openapi.yaml`) has no tag yet, it
+  runs CI and publishes the GitHub release `vX.Y.Z` with the notes of that
+  version from `CHANGELOG.md`.
+- To release, use the `/release` skill (`.claude/skills/release/`) or
+  `scripts/release.sh <major|minor|patch|X.Y.Z> [--dry-run]` from a clean
+  `develop` in sync with origin. The script bumps the version, dates the
+  changelog, runs the checks of CI, merges `develop` into `main` and pushes
+  both. Always confirm with the user before running it without `--dry-run`:
+  it deploys to production.
+- Keep `## [Unreleased]` in `CHANGELOG.md` up to date as changes land: it
+  becomes the release notes.
 
 ## Conventions
 

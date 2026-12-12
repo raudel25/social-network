@@ -46,7 +46,7 @@ flowchart LR
 ### The feed: a cursor, not pages
 
 `GET /post` returns the viewer's own posts and those of the profiles they
-follow, newest first, skipping the posts they have already seen.
+follow, newest first.
 
 Paging it with `LIMIT/OFFSET` breaks while the user scrolls: a post published
 between page 1 and page 2 shifts every row down, so page 2 repeats the last
@@ -62,7 +62,6 @@ GET /post?limit=10&cursor=790   → { "rows": [...], "nextCursor": null }
 ```sql
 SELECT * FROM posts
 WHERE (posts.profile_id = $viewer OR EXISTS (SELECT 1 FROM follows ...))
-  AND NOT EXISTS (SELECT 1 FROM seen_posts WHERE profile_id = $viewer AND post_id = posts.id)
   AND posts.id < $cursor
 ORDER BY posts.id DESC
 LIMIT $limit + 1          -- the extra row tells whether there is a next page
@@ -70,7 +69,12 @@ LIMIT $limit + 1          -- the extra row tells whether there is a next page
 
 New posts never move a page that is being read; they show up the next time
 the feed is loaded. There is no `COUNT(*)` either, which an infinite list
-does not need. The posts of a page are marked as seen with a single `INSERT`.
+does not need.
+
+Reading the feed does not change it. It used to leave out the posts it had
+already delivered, which made a reload, a second tab or the back button show
+an empty feed; with the cursor there are no repeats to avoid while scrolling,
+so the filter only hid posts. The `seen_posts` table is no longer written.
 Lists that do not change while they are read (the posts of a profile, the
 followers of a profile) keep regular pages, which give the client a total.
 
@@ -252,7 +256,10 @@ Or everything in Docker: `docker compose up`.
 The image is built in two stages: a static binary copied onto distroless,
 with no shell or compiler, running as a user without privileges (26.6 MB). It
 runs on [Render](https://render.com), which deploys `main`; `develop` is the
-working branch.
+working branch. A release (`scripts/release.sh`) bumps the version, merges
+`develop` into `main` and pushes it: Render deploys it, and GitHub Actions
+runs CI again and publishes the GitHub release with its notes from
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Project layout
 
@@ -271,9 +278,6 @@ internal/testdb/          PostgreSQL in Docker for the integration tests
 
 ## Known limitations
 
-- A post counts as seen when the feed delivers it, not when it is on screen:
-  posts loaded but not scrolled to are not shown again. The client could
-  report what it actually displayed.
 - There is no rate limiting on login or registration.
 
 ## License

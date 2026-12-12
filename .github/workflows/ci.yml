@@ -1,11 +1,13 @@
 # Lint, tests (with PostgreSQL in Docker through testcontainers) and the
-# Docker image, on every push and pull request. Render deploys main, so a red
-# main means a broken deploy.
+# Docker image: on every push (except main, whose pushes run the release
+# workflow, which calls this one) and on every pull request.
 name: CI
 
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
