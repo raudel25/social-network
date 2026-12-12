@@ -5,6 +5,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- OpenAPI description of the API in `GET /openapi.yaml`, and Swagger UI in
+  `GET /docs` to read it and try every route with a token.
+
 ### Changed
 
 - The feed (`GET /post`) is read with a cursor: `?limit=10&cursor=<id>`

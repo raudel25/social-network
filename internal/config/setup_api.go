@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"social-network-api/internal/controllers"
 	"social-network-api/internal/db"
+	"social-network-api/internal/docs"
 	"social-network-api/internal/models"
 	"social-network-api/internal/services"
 	"social-network-api/internal/storage"
@@ -11,9 +12,26 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
+// SetupApi connects to the database, applying its pending migrations, and
+// returns the router of the API.
 func SetupApi(config models.Config) (*gin.Engine, error) {
+	db, err := db.ConnectDatabase(config)
+	if err != nil {
+		return nil, err
+	}
+	photoStorage, err := newStorage(config)
+	if err != nil {
+		return nil, err
+	}
+
+	return NewRouter(config, db, photoStorage), nil
+}
+
+// NewRouter registers every route of the API, and its documentation in /docs.
+func NewRouter(config models.Config, db *gorm.DB, photoStorage storage.Storage) *gin.Engine {
 	r := gin.New()
 	r.Use(controllers.RequestLogger(), controllers.Recovery())
 
@@ -31,15 +49,6 @@ func SetupApi(config models.Config) (*gin.Engine, error) {
 	}
 	r.Use(cors.New(corsConfig))
 
-	db, err := db.ConnectDatabase(config)
-	if err != nil {
-		return nil, err
-	}
-	photoStorage, err := newStorage(config)
-	if err != nil {
-		return nil, err
-	}
-
 	jwtService := services.NewJwtService(config.SecretKey)
 	authService := services.NewAuthService(db, jwtService)
 	postService := services.NewPostService(db)
@@ -50,8 +59,9 @@ func SetupApi(config models.Config) (*gin.Engine, error) {
 	postRoutes(r, postService, jwtService)
 	profileRoutes(r, profileService, jwtService)
 	photoRoutes(r, photoService, photoStorage, jwtService)
+	docs.Routes(r)
 
-	return r, nil
+	return r
 }
 
 func authRoutes(r *gin.Engine, authService *services.AuthService, jwtService *services.JWTService) {

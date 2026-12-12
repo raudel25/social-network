@@ -185,14 +185,23 @@ Each of these tests was checked by breaking the code on purpose (the atomic
 counter, the row lock, the preloads, the baseline migration) and watching it
 fail, so it guards what it claims to guard.
 
+The OpenAPI description is tested against the code, so it cannot fall
+behind: one test requires every route of the router to be in it and every
+operation in it to exist, and another calls every operation against the real
+database and validates each request and response against its schemas
+([kin-openapi](https://github.com/getkin/kin-openapi)). Renaming a JSON field
+or returning `null` where the description says otherwise fails it.
+
 CI (GitHub Actions) runs `gofmt`, `go mod tidy`, `golangci-lint`, the tests
 with `-race`, and builds the Docker image and checks that it starts, on every
 push and pull request.
 
 ## API
 
-Every response is `{ "ok": bool, "message": string, "data"?: T }`. All routes
-but login, register and reading a photo need `Authorization: Bearer <token>`.
+The full description is in OpenAPI ([`internal/docs/openapi.yaml`](internal/docs/openapi.yaml)),
+with Swagger UI in `GET /docs` to try every route. Every response is
+`{ "ok": bool, "message": string, "data"?: T }`. All routes but login,
+register and reading a photo need `Authorization: Bearer <token>`.
 
 | Method | Route | Description |
 |---|---|---|
@@ -255,6 +264,7 @@ internal/services/        business rules, queries and transactions
 internal/models/          GORM models and request/response DTOs
 internal/db/              connection and migrations (internal/db/migrations)
 internal/pkg/             ApiResponse, Pagination and CursorPage
+internal/docs/            openapi.yaml and Swagger UI in /docs
 internal/storage/         where photos are saved: Cloudinary or the local disk
 internal/testdb/          PostgreSQL in Docker for the integration tests
 ```
@@ -265,7 +275,6 @@ internal/testdb/          PostgreSQL in Docker for the integration tests
   posts loaded but not scrolled to are not shown again. The client could
   report what it actually displayed.
 - There is no rate limiting on login or registration.
-- The API has no OpenAPI description yet.
 
 ## License
 

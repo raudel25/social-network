@@ -32,6 +32,7 @@ internal/services/          business logic and database access
 internal/models/            GORM models (*_model.go) and request/response DTOs (*_dto.go)
 internal/db/                connection and migrations (goose, embedded SQL)
 internal/db/migrations/     NNNNN_name.sql, applied in order on startup
+internal/docs/              openapi.yaml (embedded), served in /openapi.yaml and /docs
 internal/storage/           Storage for photos: Cloudinary (CLOUDINARY_URL) or ./uploads
 internal/testdb/            starts PostgreSQL in Docker for the integration tests
 internal/pkg/               ApiResponse[T] and Pagination[T]
@@ -96,6 +97,10 @@ on startup, each in a transaction, with goose.
   cause of a failure to the request (`c.Error(err)`, or return
   `pkg.NewInternalError(err)` from a service): `RequestLogger` logs it in the
   line of the request, with its id.
+- `internal/docs/openapi.yaml` describes every route: a new or changed route,
+  field or status goes there too. `internal/config/openapi_test.go` fails
+  when a route is missing from it, and validates real requests and responses
+  against it (`TestResponsesMatchTheSpec`, which must call every operation).
 - Every change to the database gets an integration test in
   `internal/services`; concurrency bugs get a test that runs the calls at the
   same time (`concurrently`).
