@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"social-network-api/internal/models"
 	"social-network-api/internal/pkg"
@@ -38,20 +39,24 @@ func (s *ProfileService) GetByFollowed(pagination *pkg.Pagination[models.Profile
 
 	response := s.GetByUsername(username, jwt)
 	if !response.Ok() {
-		return pkg.NewNotFound[pkg.Pagination[models.ProfileResponse]]("Profile not found")
+		return pkg.NewApiResponse[pkg.Pagination[models.ProfileResponse]](response.Status, response.Message, nil)
 	}
 
 	id := response.Data.ID
 
-	pagination.Count(s.db.Table("follows").Select("*").
+	if err := pagination.Count(s.db.Table("follows").Select("*").
 		Joins("join profiles on follows.follower_profile_id = profiles.id").
-		Where("follows.followed_profile_id =?", id))
+		Where("follows.followed_profile_id =?", id)); err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
-	s.db.Table("follows").Select("*").
+	if err := s.db.Table("follows").Select("*").
 		Joins("join profiles on follows.follower_profile_id = profiles.id").
 		Where("follows.followed_profile_id =?", id).Scopes(pagination.Paginate).
 		Preload("FollowedBy").Preload("User").
-		Find(&followerProfiles)
+		Find(&followerProfiles).Error; err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var profiles []models.ProfileResponse
 
@@ -65,12 +70,16 @@ func (s *ProfileService) GetByFollowed(pagination *pkg.Pagination[models.Profile
 }
 
 func (s *ProfileService) GetReactionsPost(pagination *pkg.Pagination[models.ProfileResponse], id uint, jwt *models.JWTDto) *pkg.ApiResponse[pkg.Pagination[models.ProfileResponse]] {
-	pagination.Count(s.db.Where("post_id =?", id).Model(&models.Reaction{}))
+	if err := pagination.Count(s.db.Where("post_id =?", id).Model(&models.Reaction{})); err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var reactions []models.Reaction
-	s.db.Where("post_id =?", id).Scopes(pagination.Paginate).
+	if err := s.db.Where("post_id =?", id).Scopes(pagination.Paginate).
 		Preload("Profile").Preload("Profile.User").Preload("Profile.FollowedBy").
-		Find(&reactions)
+		Find(&reactions).Error; err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var profiles []models.ProfileResponse
 
@@ -89,21 +98,25 @@ func (s *ProfileService) GetByFollower(pagination *pkg.Pagination[models.Profile
 
 	response := s.GetByUsername(username, jwt)
 	if !response.Ok() {
-		return pkg.NewNotFound[pkg.Pagination[models.ProfileResponse]]("Profile not found")
+		return pkg.NewApiResponse[pkg.Pagination[models.ProfileResponse]](response.Status, response.Message, nil)
 	}
 
 	id := response.Data.ID
 
-	pagination.Count(s.db.Table("follows").Select("*").
+	if err := pagination.Count(s.db.Table("follows").Select("*").
 		Joins("join profiles on follows.followed_profile_id = profiles.id").
-		Where("follows.follower_profile_id =?", id))
+		Where("follows.follower_profile_id =?", id)); err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
-	s.db.Table("follows").Select("*").
+	if err := s.db.Table("follows").Select("*").
 		Joins("join profiles on follows.followed_profile_id = profiles.id").
 		Where("follows.follower_profile_id =?", id).
 		Scopes(pagination.Paginate).
 		Preload("FollowedBy").Preload("User").
-		Find(&followedProfiles)
+		Find(&followedProfiles).Error; err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var profiles []models.ProfileResponse
 
@@ -147,13 +160,19 @@ func (s *ProfileService) GetByRecommendationProfile(pagination *pkg.Pagination[m
 	JOIN profiles ON f.id=profiles.id
 	WHERE profiles.deleted_at IS NULL`, jwt.ID, jwt.ID, jwt.ID)
 
-	pagination.CountRaw(s.db, query)
-	s.db.Raw(pagination.PaginateRaw(query)).Scan(&recommendationProfiles)
+	if err := pagination.CountRaw(s.db, query); err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
+	if err := s.db.Raw(pagination.PaginateRaw(query)).Scan(&recommendationProfiles).Error; err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var profiles []models.ProfileResponse
 
 	for _, v := range recommendationProfiles {
-		s.db.Preload("User").Preload("FollowedBy").Find(&v, v.ID)
+		if err := s.db.Preload("User").Preload("FollowedBy").Find(&v, v.ID).Error; err != nil {
+			return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+		}
 		profiles = append(profiles, *profileToResponseProfile(jwt.ID, &v))
 	}
 
@@ -164,49 +183,73 @@ func (s *ProfileService) GetByRecommendationProfile(pagination *pkg.Pagination[m
 
 func (s *ProfileService) GetByUsername(username string, jwt *models.JWTDto) *pkg.ApiResponse[models.ProfileResponse] {
 	var profile models.Profile
-	if s.db.Preload("FollowedBy").Preload("User").Where("username =?", username).Joins("JOIN users ON profiles.user_id = users.id").First(&profile).Error != nil {
+	err := s.db.Preload("FollowedBy").Preload("User").Where("username =?", username).Joins("JOIN users ON profiles.user_id = users.id").First(&profile).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return pkg.NewNotFound[models.ProfileResponse]("Profile not found")
+	}
+	if err != nil {
+		return errorResponse[models.ProfileResponse](err)
 	}
 
 	return pkg.NewOk(profileToResponseProfile(jwt.ID, &profile))
 }
 
 func (s *ProfileService) EditProfile(request *models.ProfileRequest, jwt *models.JWTDto) *pkg.SingleApiResponse {
-	if request.ProfilePhotoID != nil && s.db.First(&models.Photo{}, request.ProfilePhotoID).Error != nil {
-		return pkg.NewSingleNotFound("Profile photo not found")
+	for _, photo := range []struct {
+		id      *uint
+		message string
+	}{{request.ProfilePhotoID, "Profile photo not found"}, {request.BannerPhotoID, "Banner photo not found"}} {
+		if photo.id == nil {
+			continue
+		}
+		err := s.db.First(&models.Photo{}, *photo.id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return pkg.NewSingleNotFound(photo.message)
+		}
+		if err != nil {
+			return singleResponse(err)
+		}
 	}
 
-	if request.BannerPhotoID != nil && s.db.First(&models.Photo{}, request.BannerPhotoID).Error != nil {
-		return pkg.NewSingleNotFound("Banner photo not found")
+	result := s.db.Model(&models.Profile{}).Where("id =?", jwt.ID).Updates(&models.Profile{
+		Name:           request.Name,
+		ProfilePhotoID: request.ProfilePhotoID,
+		BannerPhotoID:  request.BannerPhotoID,
+		RichText:       request.RichText,
+	})
+	if result.Error != nil {
+		return singleResponse(result.Error)
 	}
-
-	var profile models.Profile
-	if s.db.Find(&profile, jwt.ID).Error != nil {
+	if result.RowsAffected == 0 {
 		return pkg.NewSingleNotFound("Profile not found")
 	}
-
-	profile.Name = request.Name
-	profile.ProfilePhotoID = request.ProfilePhotoID
-	profile.BannerPhotoID = request.BannerPhotoID
-	profile.RichText = request.RichText
-
-	s.db.Where("id =?", jwt.ID).Updates(&profile)
 
 	return pkg.NewSingleOkSingle()
 }
 
 func (s *ProfileService) FollowUnFollow(id uint, jwt *models.JWTDto) *pkg.SingleApiResponse {
-	if s.db.First(&models.Profile{}, id).Error != nil {
-		return pkg.NewSingleNotFound("Profile not found")
+	if id == jwt.ID {
+		return singleResponse(badRequest("You cannot follow yourself"))
 	}
 
-	if s.db.Where("follower_profile_id =? AND followed_profile_id =?", jwt.ID, id).First(&models.Follow{}).Error != nil {
-		s.db.Create(&models.Follow{FollowerProfileID: jwt.ID, FollowedProfileID: id})
-	} else {
-		s.db.Where("follower_profile_id =? AND followed_profile_id =?", jwt.ID, id).Delete(&models.Follow{})
-	}
+	return singleResponse(s.db.Transaction(func(tx *gorm.DB) error {
+		// Lock the followed profile so two concurrent toggles cannot both
+		// create the follow
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&models.Profile{}, id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return notFound("Profile not found")
+		}
+		if err != nil {
+			return err
+		}
 
-	return pkg.NewSingleOkSingle()
+		result := tx.Where("follower_profile_id =? AND followed_profile_id =?", jwt.ID, id).Delete(&models.Follow{})
+		if result.Error != nil || result.RowsAffected > 0 {
+			return result.Error
+		}
+
+		return tx.Create(&models.Follow{FollowerProfileID: jwt.ID, FollowedProfileID: id}).Error
+	}))
 }
 
 func NewProfileService(db *gorm.DB) *ProfileService {
@@ -217,24 +260,28 @@ func (s *ProfileService) Search(pagination *pkg.Pagination[models.ProfileRespons
 	q := 5
 	searchCondition := "levenshtein(users.username, ?) <= ? OR levenshtein(profiles.name, ?) <= ?"
 
-	pagination.Count(s.db.Table("users").Joins("JOIN profiles on users.id = profiles.user_id").
-		Where(searchCondition, search, q, search, q))
+	if err := pagination.Count(s.db.Table("users").Joins("JOIN profiles on users.id = profiles.user_id").
+		Where(searchCondition, search, q, search, q)); err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var searchProfiles []models.Profile
 
-	s.db.Table("profiles").Joins("JOIN users on users.id = profiles.user_id").
+	err := s.db.Table("profiles").Joins("JOIN users on users.id = profiles.user_id").
 		Where(searchCondition, search, q, search, q).
 		Order(clause.OrderBy{Expression: clause.Expr{
 			SQL:                "LEAST(levenshtein(users.username, ?), levenshtein(profiles.name, ?)) ASC",
 			Vars:               []interface{}{search, search},
 			WithoutParentheses: true,
 		}}).
-		Scopes(pagination.Paginate).Preload("User").Preload("FollowedBy").Find(&searchProfiles)
+		Scopes(pagination.Paginate).Preload("User").Preload("FollowedBy").Find(&searchProfiles).Error
+	if err != nil {
+		return errorResponse[pkg.Pagination[models.ProfileResponse]](err)
+	}
 
 	var profiles []models.ProfileResponse
 
 	for _, v := range searchProfiles {
-		s.db.Preload("User").Preload("FollowedBy").Find(&v, v.ID)
 		profiles = append(profiles, *profileToResponseProfile(jwt.ID, &v))
 	}
 

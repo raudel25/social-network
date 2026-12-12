@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 
@@ -52,14 +53,6 @@ func NewAuthService(db *gorm.DB, jwtService *JWTService) *AuthService {
 }
 
 func (s *AuthService) Register(request *models.RegisterRequest) *pkg.ApiResponse[models.LoginResponse] {
-	if s.db.Where("username =?", request.Username).First(&models.User{}).Error == nil {
-		return pkg.NewApiResponse[models.LoginResponse](http.StatusConflict, "Username already exists", nil)
-	}
-
-	if s.db.Where("email =?", request.Email).First(&models.User{}).Error == nil {
-		return pkg.NewApiResponse[models.LoginResponse](http.StatusConflict, "Email already exists", nil)
-	}
-
 	if len(request.Password) < 8 {
 		return pkg.NewApiResponse[models.LoginResponse](http.StatusBadRequest, "Password must be at least 8 characters", nil)
 	}
@@ -68,24 +61,62 @@ func (s *AuthService) Register(request *models.RegisterRequest) *pkg.ApiResponse
 		return pkg.NewApiResponse[models.LoginResponse](http.StatusBadRequest, "Invalid email", nil)
 	}
 
-	hashedPassword, _ := HashPassword(request.Password)
+	// Checked before hashing, which takes about a second
+	if err := checkAvailable(s.db, "username", request.Username, "Username already exists"); err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
+	if err := checkAvailable(s.db, "email", request.Email, "Email already exists"); err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
+
+	hashedPassword, err := HashPassword(request.Password)
+	if err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
+
 	user := models.User{Username: request.Username, Email: request.Email, Password: hashedPassword}
-	s.db.Create(&user)
+	profile := models.Profile{Name: request.Name}
 
-	profile := models.Profile{UserID: user.ID, Name: request.Name, ProfilePhotoID: nil, BannerPhotoID: nil, RichText: nil}
-	s.db.Create(&profile)
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		// The unique indexes catch a concurrent registration of the same user
+		if err := tx.Create(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return conflict("Username or email already exists")
+			}
+			return err
+		}
 
-	token, _ := s.jwtService.GenerateJWT(profile.ID, user.Username)
-	return pkg.NewOk(&models.LoginResponse{Username: request.Username, Token: token, Profile: *profileToResponseAuth(&profile, user.Username)})
+		profile.UserID = user.ID
+		return tx.Create(&profile).Error
+	})
+	if err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
+
+	return s.loginResponse(&profile, user.Username)
+}
+
+func checkAvailable(tx *gorm.DB, column string, value string, message string) error {
+	err := tx.Where(column+" = ?", value).First(&models.User{}).Error
+	if err == nil {
+		return conflict(message)
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	return err
 }
 
 func (s *AuthService) Login(request *models.LoginRequest) *pkg.ApiResponse[models.LoginResponse] {
-
 	var user models.User
-	if s.db.Where("username = ? OR email = ?", request.Username, request.Username).First(&user).Error != nil {
+	err := s.db.Where("username = ? OR email = ?", request.Username, request.Username).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// Compare anyway so an unknown user takes as long as a wrong password
 		CheckPasswordHash(request.Password, dummyPasswordHash)
 		return pkg.NewApiResponse[models.LoginResponse](http.StatusUnauthorized, "Incorrect user or password", nil)
+	}
+	if err != nil {
+		return errorResponse[models.LoginResponse](err)
 	}
 
 	if !CheckPasswordHash(request.Password, user.Password) {
@@ -93,17 +124,31 @@ func (s *AuthService) Login(request *models.LoginRequest) *pkg.ApiResponse[model
 	}
 
 	var profile models.Profile
-	s.db.Where("user_id = ?", user.ID).Preload("BannerPhoto").First(&profile)
+	if err := s.db.Where("user_id = ?", user.ID).First(&profile).Error; err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
 
-	token, _ := s.jwtService.GenerateJWT(profile.ID, user.Username)
-
-	return pkg.NewOk(&models.LoginResponse{Username: user.Username, Token: token, Profile: *profileToResponseAuth(&profile, user.Username)})
+	return s.loginResponse(&profile, user.Username)
 }
 
 func (s *AuthService) Renew(request *models.JWTDto) *pkg.ApiResponse[models.LoginResponse] {
 	profile := models.Profile{}
-	s.db.Preload("User").First(&profile, request.ID)
+	err := s.db.Preload("User").First(&profile, request.ID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return pkg.NewApiResponse[models.LoginResponse](http.StatusUnauthorized, "Invalid token", nil)
+	}
+	if err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
 
-	token, _ := s.jwtService.GenerateJWT(profile.ID, profile.User.Username)
-	return pkg.NewOk(&models.LoginResponse{Username: profile.User.Username, Token: token, Profile: *profileToResponseAuth(&profile, profile.User.Username)})
+	return s.loginResponse(&profile, profile.User.Username)
+}
+
+func (s *AuthService) loginResponse(profile *models.Profile, username string) *pkg.ApiResponse[models.LoginResponse] {
+	token, err := s.jwtService.GenerateJWT(profile.ID, username)
+	if err != nil {
+		return errorResponse[models.LoginResponse](err)
+	}
+
+	return pkg.NewOk(&models.LoginResponse{Username: username, Token: token, Profile: *profileToResponseAuth(profile, username)})
 }

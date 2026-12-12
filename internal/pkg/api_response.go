@@ -47,6 +47,10 @@ func NewNotFound[T any](message string) *ApiResponse[T] {
 	return &ApiResponse[T]{Status: http.StatusNotFound, Message: message, Data: nil}
 }
 
+func NewInternalError[T any]() *ApiResponse[T] {
+	return &ApiResponse[T]{Status: http.StatusInternalServerError, Message: "Internal server error", Data: nil}
+}
+
 func NewOk[T any](data *T) *ApiResponse[T] {
 	return &ApiResponse[T]{Status: http.StatusOK, Message: "Ok", Data: data}
 }

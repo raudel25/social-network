@@ -12,7 +12,7 @@ import (
 
 func ConnectDatabase(config models.Config) *gorm.DB {
 	dsn := connectionString(config)
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
 
 	if err != nil {
 		log.Fatalf("Failed to connect to database!")
@@ -24,6 +24,11 @@ func ConnectDatabase(config models.Config) *gorm.DB {
 }
 
 func migrationsDb(db *gorm.DB) {
+	// levenshtein(), used by the profile search
+	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS fuzzystrmatch").Error; err != nil {
+		log.Printf("Could not create extension fuzzystrmatch, the profile search will fail: %s", err)
+	}
+
 	migrateDb(db, &models.User{})
 	migrateDb(db, &models.Profile{})
 	migrateDb(db, &models.Photo{})

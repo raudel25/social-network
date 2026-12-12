@@ -7,6 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const maxPageLimit = 100
+
 func CheckRequest[T any](c *gin.Context, request *T) *pkg.ApiResponse[T] {
 	if err := c.ShouldBindJSON(&request); err != nil {
 		return pkg.NewBadRequest[T](err.Error())
@@ -34,7 +36,7 @@ func CheckPagination[T any](c *gin.Context) *pkg.ApiResponse[pkg.Pagination[T]] 
 	}
 
 	limit, err := strconv.ParseUint(c.Query("limit"), 10, 64)
-	if err != nil {
+	if err != nil || limit > maxPageLimit {
 		return pkg.NewBadRequest[pkg.Pagination[T]]("Incorrect limit")
 	}
 
