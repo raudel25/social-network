@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"errors"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +11,33 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
+
+const maxPhotoSize = 5 << 20
+
+var allowedImageTypes = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+// isAllowedImage checks the real content of the file, not the name or the
+// Content-Type sent by the client.
+func isAllowedImage(header *multipart.FileHeader) bool {
+	file, err := header.Open()
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+
+	buffer := make([]byte, 512)
+	n, err := file.Read(buffer)
+	if err != nil {
+		return false
+	}
+
+	return allowedImageTypes[http.DetectContentType(buffer[:n])]
+}
 
 type PhotoController struct {
 	photoService *services.PhotoService
@@ -48,10 +77,28 @@ func (s *PhotoController) GetPhoto(c *gin.Context) {
 }
 
 func (s *PhotoController) UploadPhoto(c *gin.Context) {
+	// Leave room for the multipart headers around the file
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxPhotoSize+1<<20)
+
 	file, err := c.FormFile("file")
 
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"ok": false, "message": "Photo must be at most 5 MB"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"ok": false, "message": err.Error()})
+		return
+	}
+
+	if file.Size > maxPhotoSize {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"ok": false, "message": "Photo must be at most 5 MB"})
+		return
+	}
+
+	if !isAllowedImage(file) {
+		c.JSON(http.StatusUnsupportedMediaType, gin.H{"ok": false, "message": "Photo must be a JPEG, PNG, GIF or WebP image"})
 		return
 	}
 
