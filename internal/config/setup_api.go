@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log"
 	"os"
 	"social-network-api/internal/controllers"
 	"social-network-api/internal/db"
@@ -15,13 +16,19 @@ import (
 func SetupApi(config models.Config) *gin.Engine {
 	r := gin.Default()
 
-	r.Use(cors.New(cors.Config{
-		AllowAllOrigins: true,
-		AllowMethods:    []string{"GET", "POST", "PUT", "DELETE"},
-		AllowHeaders:    []string{"Authorization", "Content-Type"},
-		ExposeHeaders:   []string{"Content-Length"},
-		MaxAge:          12 * time.Hour,
-	}))
+	corsConfig := cors.Config{
+		AllowMethods:  []string{"GET", "POST", "PUT", "DELETE"},
+		AllowHeaders:  []string{"Authorization", "Content-Type"},
+		ExposeHeaders: []string{"Content-Length"},
+		MaxAge:        12 * time.Hour,
+	}
+	if len(config.CorsOrigins) == 0 {
+		log.Println("CORS_ORIGINS is not set: allowing every origin")
+		corsConfig.AllowAllOrigins = true
+	} else {
+		corsConfig.AllowOrigins = config.CorsOrigins
+	}
+	r.Use(cors.New(corsConfig))
 
 	db := db.ConnectDatabase(config)
 

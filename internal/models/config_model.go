@@ -12,4 +12,5 @@ type Config struct {
 	ConnectionString string   `json:"connectionString" binding:"required"`
 	Database         Database `json:"database" binding:"required"`
 	SecretKey        string   `json:"secretKey" binding:"required"`
+	CorsOrigins      []string `json:"corsOrigins"`
 }

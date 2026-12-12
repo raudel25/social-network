@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	"social-network-api/internal/config"
 	"social-network-api/internal/models"
@@ -51,5 +52,12 @@ func getConfig() models.Config {
 		log.Fatal("CONNECTION_STRING or DB_HOST environment variable is required")
 	}
 
-	return models.Config{ConnectionString: connectionStringConfig, Database: models.Database{Host: hostConfig, Port: int(portConfig), User: userConfig, DBName: dbNameConfig, Password: passwordConfig}, SecretKey: secretKeyConfig}
+	var corsOriginsConfig []string
+	for _, origin := range strings.Split(os.Getenv("CORS_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			corsOriginsConfig = append(corsOriginsConfig, origin)
+		}
+	}
+
+	return models.Config{ConnectionString: connectionStringConfig, Database: models.Database{Host: hostConfig, Port: int(portConfig), User: userConfig, DBName: dbNameConfig, Password: passwordConfig}, SecretKey: secretKeyConfig, CorsOrigins: corsOriginsConfig}
 }
