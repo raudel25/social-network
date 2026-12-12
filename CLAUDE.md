@@ -11,7 +11,8 @@ cp .env.example .env             # local configuration (never commit .env)
 docker compose up db             # PostgreSQL for local development
 make dev                         # go run cmd/main.go -port 5000
 go build ./... && go vet ./...   # must pass before every commit
-go test -race ./...              # tests (no database needed yet)
+go test -race ./...              # tests; needs Docker (PostgreSQL via testcontainers)
+go test -short ./...             # only the tests that need no database
 gofmt -l internal cmd            # must print nothing
 ```
 
@@ -50,6 +51,17 @@ refuses to start without `SECRET_KEY` and a database (`CONNECTION_STRING` or
   never with `fmt.Sprintf`, including `ORDER BY` (`clause.Expr`).
 - Services return `*pkg.ApiResponse[T]`; error messages are short sentences
   without a final period, e.g. `Profile not found`.
+- Never ignore a database error: answer it with `errorResponse` (logs it and
+  answers 500) and tell `gorm.ErrRecordNotFound` apart (404).
+- Writes that touch more than one row go in `db.Transaction`; inside it,
+  return `notFound`/`badRequest`/`conflict` for expected failures so the
+  transaction rolls back and `singleResponse` answers with their status.
+- Counters (`cant_*`) change only with `incrementCounter` (one atomic
+  `UPDATE`), never by reading, incrementing and saving the row. Toggles
+  (reactions, follows) lock the parent row with `FOR UPDATE` first.
+- Every change to the database gets an integration test in
+  `internal/services`; concurrency bugs get a test that runs the calls at the
+  same time (`concurrently`).
 - Commit messages are short and lowercase, describing the change, without
   co-author trailers.
 - Record user-visible changes under `## [Unreleased]` in `CHANGELOG.md`.
