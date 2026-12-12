@@ -19,8 +19,12 @@ func uploadRequest(t *testing.T, content []byte) *httptest.ResponseRecorder {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part.Write(content)
-	writer.Close()
+	if _, err := part.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

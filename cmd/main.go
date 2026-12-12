@@ -33,7 +33,9 @@ func main() {
 	if envPort, err := strconv.Atoi(os.Getenv("PORT")); err == nil {
 		port = envPort
 	}
-	router.Run(fmt.Sprintf(":%d", port))
+	if err := router.Run(fmt.Sprintf(":%d", port)); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func getConfig() models.Config {

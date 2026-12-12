@@ -28,7 +28,7 @@ func isAllowedImage(header *multipart.FileHeader) bool {
 	if err != nil {
 		return false
 	}
-	defer file.Close()
+	defer file.Close() //nolint:errcheck // only read, nothing to flush
 
 	buffer := make([]byte, 512)
 	n, err := file.Read(buffer)

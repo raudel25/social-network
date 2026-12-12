@@ -8,8 +8,8 @@ import (
 )
 
 type Pagination[T any] struct {
-	Limit      int   `json:"limit,omitempty;query:limit"`
-	Page       int   `json:"page,omitempty;query:page"`
+	Limit      int   `json:"limit"`
+	Page       int   `json:"page"`
 	TotalRows  int64 `json:"totalRows"`
 	TotalPages int   `json:"totalPages"`
 	Rows       []T   `json:"rows"`
