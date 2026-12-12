@@ -1,0 +1,54 @@
+# social-network
+
+REST API of a social network written in Go (Gin + GORM + PostgreSQL). The web
+client lives in a separate repository, included as the `client` submodule
+(https://github.com/raudel25/social-network-client).
+
+## Commands
+
+```sh
+cp .env.example .env             # local configuration (never commit .env)
+docker compose up db             # PostgreSQL for local development
+make dev                         # go run cmd/main.go -port 5000
+go build ./... && go vet ./...   # must pass before every commit
+gofmt -l internal cmd            # must print nothing
+```
+
+## Layout
+
+```
+cmd/main.go                 entry point: reads the configuration from env vars
+internal/config/            router setup: routes, CORS, auth middleware per group
+internal/controllers/       HTTP handlers; auth_middleware.go validates the JWT
+internal/services/          business logic and database access
+internal/models/            GORM models (*_model.go) and request/response DTOs (*_dto.go)
+internal/db/                connection and AutoMigrate
+internal/pkg/               ApiResponse[T] and Pagination[T]
+```
+
+## Configuration
+
+All configuration comes from environment variables (see `.env.example`).
+`.env` is optional and only meant for local development; in production
+(Render) the variables are set in the service's Environment tab. The app
+refuses to start without `SECRET_KEY` and a database (`CONNECTION_STRING` or
+`DB_*`). Never commit secrets: no config files with credentials.
+
+## Branches and deploys
+
+- `develop` is the working branch. `main` only receives releases.
+- Render deploys `main` automatically on every push, so never commit or push
+  directly to `main`: merge `develop` into it, and always confirm with the
+  user before pushing `main`.
+
+## Conventions
+
+- Handlers behind `AuthMiddleware` read the user with `GetJWT(c)`; never
+  check the token inside a handler.
+- Every value that comes from a request goes to SQL as a parameter (`?`),
+  never with `fmt.Sprintf`, including `ORDER BY` (`clause.Expr`).
+- Services return `*pkg.ApiResponse[T]`; error messages are short sentences
+  without a final period, e.g. `Profile not found`.
+- Commit messages are short and lowercase, describing the change, without
+  co-author trailers.
+- Record user-visible changes under `## [Unreleased]` in `CHANGELOG.md`.
