@@ -14,7 +14,13 @@ go build ./... && go vet ./...   # must pass before every commit
 go test -race ./...              # tests; needs Docker (PostgreSQL via testcontainers)
 go test -short ./...             # only the tests that need no database
 gofmt -l internal cmd            # must print nothing
+golangci-lint run ./...          # must report 0 issues
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of these, `go mod tidy` and the
+Docker build on every push and pull request. Docker Hub can be unreachable
+from this machine: the tests use the local `postgres:16` image, and need
+`TESTCONTAINERS_RYUK_DISABLED=true` when the Ryuk image cannot be pulled.
 
 ## Layout
 

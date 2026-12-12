@@ -1,0 +1,5 @@
+version: "2"
+
+linters:
+  # The default set: errcheck, govet, ineffassign, staticcheck and unused
+  default: standard
