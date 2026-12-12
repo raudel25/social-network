@@ -15,17 +15,13 @@ import (
 
 func main() {
 	portPtr := flag.Int("port", 5000, "Default port is 5000")
-	envPtr := flag.String("env", "dev", "Default env is dev")
 
 	flag.Parse()
 
-	env := *envPtr
-
-	if env == "dev" {
-		err := godotenv.Load()
-		if err != nil {
-			log.Fatalf("Error loading .env file: %s", err)
-		}
+	// .env is optional: in local dev it provides the variables, in production
+	// (Render, Docker) they come from the environment itself.
+	if err := godotenv.Load(); err == nil {
+		log.Println("Loaded variables from .env")
 	}
 
 	configModel := getConfig()
@@ -33,6 +29,9 @@ func main() {
 	router := config.SetupApi(configModel)
 
 	port := *portPtr
+	if envPort, err := strconv.Atoi(os.Getenv("PORT")); err == nil {
+		port = envPort
+	}
 	router.Run(fmt.Sprintf(":%d", port))
 }
 
@@ -44,6 +43,13 @@ func getConfig() models.Config {
 	passwordConfig := os.Getenv("DB_PASSWORD")
 	secretKeyConfig := os.Getenv("SECRET_KEY")
 	connectionStringConfig := os.Getenv("CONNECTION_STRING")
+
+	if secretKeyConfig == "" {
+		log.Fatal("SECRET_KEY environment variable is required")
+	}
+	if connectionStringConfig == "" && hostConfig == "" {
+		log.Fatal("CONNECTION_STRING or DB_HOST environment variable is required")
+	}
 
 	return models.Config{ConnectionString: connectionStringConfig, Database: models.Database{Host: hostConfig, Port: int(portConfig), User: userConfig, DBName: dbNameConfig, Password: passwordConfig}, SecretKey: secretKeyConfig}
 }
