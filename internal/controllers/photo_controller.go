@@ -2,7 +2,7 @@ package controllers
 
 import (
 	"errors"
-	"log"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -121,7 +121,7 @@ func (s *PhotoController) UploadPhoto(c *gin.Context) {
 
 	stored, err := s.storage.Save(c.Request.Context(), photo, uuid.New().String())
 	if err != nil {
-		log.Printf("saving photo: %s", err)
+		_ = c.Error(fmt.Errorf("saving photo: %w", err))
 		c.JSON(http.StatusBadGateway, gin.H{"ok": false, "message": "Could not save the photo"})
 		return
 	}

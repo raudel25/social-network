@@ -88,8 +88,12 @@ func TestUploadedPhotoRedirectsToItsURL(t *testing.T) {
 	}
 	t.Cleanup(stop)
 
+	gormDB, err := db.ConnectDatabase(models.Config{ConnectionString: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
 	fake := &fakeStorage{}
-	controller := NewPhotoController(services.NewPhotoService(db.ConnectDatabase(models.Config{ConnectionString: dsn})), fake)
+	controller := NewPhotoController(services.NewPhotoService(gormDB), fake)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

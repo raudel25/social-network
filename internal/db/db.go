@@ -5,32 +5,50 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
+	"time"
 
 	"github.com/pressly/goose/v3"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"social-network-api/internal/models"
 )
 
+// slogWriter sends what GORM logs to slog
+type slogWriter struct{}
+
+func (slogWriter) Printf(format string, args ...interface{}) {
+	slog.Warn("gorm", "message", fmt.Sprintf(format, args...))
+}
+
+// gormLogger logs slow queries and GORM's own errors; a missing row is an
+// expected result, and the errors of a request are in its log line.
+var gormLogger = logger.New(slogWriter{}, logger.Config{
+	SlowThreshold:             200 * time.Millisecond,
+	LogLevel:                  logger.Warn,
+	IgnoreRecordNotFoundError: true,
+	Colorful:                  false,
+})
+
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-func ConnectDatabase(config models.Config) *gorm.DB {
+// ConnectDatabase connects and applies the pending migrations.
+func ConnectDatabase(config models.Config) (*gorm.DB, error) {
 	dsn := connectionString(config)
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true, Logger: gormLogger})
 	if err != nil {
-		log.Fatalf("Failed to connect to database!")
+		return nil, fmt.Errorf("connecting to the database: %w", err)
 	}
 
 	if err := Migrate(context.Background(), db); err != nil {
-		log.Fatalf("Error migrating: %s", err)
+		return nil, fmt.Errorf("migrating the database: %w", err)
 	}
 
-	return db
+	return db, nil
 }
 
 // Migrate applies the migrations of internal/db/migrations that the database
@@ -43,7 +61,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 
 	results, err := provider.Up(ctx)
 	for _, result := range results {
-		log.Printf("Applied migration %s in %s", result.Source.Path, result.Duration)
+		slog.Info("applied migration", "migration", result.Source.Path, "duration_ms", result.Duration.Milliseconds())
 	}
 	return err
 }

@@ -1,7 +1,7 @@
 package config
 
 import (
-	"log"
+	"log/slog"
 	"social-network-api/internal/controllers"
 	"social-network-api/internal/db"
 	"social-network-api/internal/models"
@@ -13,8 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func SetupApi(config models.Config) *gin.Engine {
-	r := gin.Default()
+func SetupApi(config models.Config) (*gin.Engine, error) {
+	r := gin.New()
+	r.Use(controllers.RequestLogger(), controllers.Recovery())
 
 	corsConfig := cors.Config{
 		AllowMethods:  []string{"GET", "POST", "PUT", "DELETE"},
@@ -23,14 +24,21 @@ func SetupApi(config models.Config) *gin.Engine {
 		MaxAge:        12 * time.Hour,
 	}
 	if len(config.CorsOrigins) == 0 {
-		log.Println("CORS_ORIGINS is not set: allowing every origin")
+		slog.Warn("CORS_ORIGINS is not set: allowing every origin")
 		corsConfig.AllowAllOrigins = true
 	} else {
 		corsConfig.AllowOrigins = config.CorsOrigins
 	}
 	r.Use(cors.New(corsConfig))
 
-	db := db.ConnectDatabase(config)
+	db, err := db.ConnectDatabase(config)
+	if err != nil {
+		return nil, err
+	}
+	photoStorage, err := newStorage(config)
+	if err != nil {
+		return nil, err
+	}
 
 	jwtService := services.NewJwtService(config.SecretKey)
 	authService := services.NewAuthService(db, jwtService)
@@ -41,9 +49,9 @@ func SetupApi(config models.Config) *gin.Engine {
 	authRoutes(r, authService, jwtService)
 	postRoutes(r, postService, jwtService)
 	profileRoutes(r, profileService, jwtService)
-	photoRoutes(r, photoService, newStorage(config), jwtService)
+	photoRoutes(r, photoService, photoStorage, jwtService)
 
-	return r
+	return r, nil
 }
 
 func authRoutes(r *gin.Engine, authService *services.AuthService, jwtService *services.JWTService) {
@@ -84,21 +92,13 @@ func profileRoutes(r *gin.Engine, profileService *services.ProfileService, jwtSe
 
 // newStorage saves photos in Cloudinary when CLOUDINARY_URL is set, and in
 // the uploads directory otherwise (development).
-func newStorage(config models.Config) storage.Storage {
+func newStorage(config models.Config) (storage.Storage, error) {
 	if config.CloudinaryURL != "" {
-		cloudinary, err := storage.NewCloudinary(config.CloudinaryURL)
-		if err != nil {
-			log.Fatal(err)
-		}
-		return cloudinary
+		return storage.NewCloudinary(config.CloudinaryURL)
 	}
 
-	log.Println("CLOUDINARY_URL is not set: saving photos in ./uploads")
-	local, err := storage.NewLocal("uploads")
-	if err != nil {
-		log.Fatalf("Error creating uploads directory: %s", err)
-	}
-	return local
+	slog.Warn("CLOUDINARY_URL is not set: saving photos in ./uploads")
+	return storage.NewLocal("uploads")
 }
 
 func photoRoutes(r *gin.Engine, photoService *services.PhotoService, photoStorage storage.Storage, jwtService *services.JWTService) {

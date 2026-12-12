@@ -28,7 +28,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	testDB = db.ConnectDatabase(models.Config{ConnectionString: dsn})
+	testDB, err = db.ConnectDatabase(models.Config{ConnectionString: dsn})
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	code := m.Run()
 

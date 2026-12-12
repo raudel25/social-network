@@ -3,7 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -11,6 +11,7 @@ import (
 	"social-network-api/internal/config"
 	"social-network-api/internal/models"
 
+	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
 
@@ -21,21 +22,44 @@ func main() {
 
 	// .env is optional: in local dev it provides the variables, in production
 	// (Render, Docker) they come from the environment itself.
-	if err := godotenv.Load(); err == nil {
-		log.Println("Loaded variables from .env")
+	loadedEnv := godotenv.Load() == nil
+
+	setupLogger(os.Getenv("LOG_FORMAT"))
+	if loadedEnv {
+		slog.Info("loaded variables from .env")
 	}
 
 	configModel := getConfig()
 
-	router := config.SetupApi(configModel)
+	router, err := config.SetupApi(configModel)
+	if err != nil {
+		fatal(err.Error())
+	}
 
 	port := *portPtr
 	if envPort, err := strconv.Atoi(os.Getenv("PORT")); err == nil {
 		port = envPort
 	}
+	slog.Info("listening", "port", port)
 	if err := router.Run(fmt.Sprintf(":%d", port)); err != nil {
-		log.Fatal(err)
+		fatal(err.Error())
 	}
+}
+
+// setupLogger logs JSON, one object per line, unless format is "text"
+// (easier to read locally).
+func setupLogger(format string) {
+	var handler slog.Handler = slog.NewJSONHandler(os.Stdout, nil)
+	if format == "text" {
+		handler = slog.NewTextHandler(os.Stdout, nil)
+	}
+	slog.SetDefault(slog.New(handler))
+	gin.SetMode(gin.ReleaseMode)
+}
+
+func fatal(message string) {
+	slog.Error(message)
+	os.Exit(1)
 }
 
 func getConfig() models.Config {
@@ -48,10 +72,10 @@ func getConfig() models.Config {
 	connectionStringConfig := os.Getenv("CONNECTION_STRING")
 
 	if secretKeyConfig == "" {
-		log.Fatal("SECRET_KEY environment variable is required")
+		fatal("SECRET_KEY environment variable is required")
 	}
 	if connectionStringConfig == "" && hostConfig == "" {
-		log.Fatal("CONNECTION_STRING or DB_HOST environment variable is required")
+		fatal("CONNECTION_STRING or DB_HOST environment variable is required")
 	}
 
 	var corsOriginsConfig []string

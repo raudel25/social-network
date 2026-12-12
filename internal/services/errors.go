@@ -2,7 +2,6 @@ package services
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"social-network-api/internal/pkg"
 )
@@ -31,15 +30,15 @@ func conflict(message string) error {
 }
 
 // errorResponse answers a requestError with its status, and any other error
-// (the database failed) with a 500 that hides it from the client and logs it.
+// (the database failed) with a 500 that hides it from the client; the
+// request log records it.
 func errorResponse[T any](err error) *pkg.ApiResponse[T] {
 	var reqErr *requestError
 	if errors.As(err, &reqErr) {
 		return pkg.NewApiResponse[T](reqErr.status, reqErr.message, nil)
 	}
 
-	log.Printf("internal error: %s", err)
-	return pkg.NewInternalError[T]()
+	return pkg.NewInternalError[T](err)
 }
 
 func singleResponse(err error) *pkg.SingleApiResponse {
